@@ -416,6 +416,31 @@ S72 S72::load(std::string const &scene_file) {
 				object.erase(f);
 			}
 
+			if (auto f = object.find("rigidBody"); f != object.end()) {
+				try {
+					node.rigidBody = f->second.as_bool().value();
+				} catch (const std::exception&) {
+					throw std::runtime_error(
+						"Node \"" + name + "\"'s rigidBody should be a boolean.");
+				}
+				object.erase(f);
+			}
+
+			if (auto f = object.find("mass"); f != object.end()) {
+				try {
+					node.mass = static_cast<float>(f->second.as_number().value());
+				} catch (const std::exception&) {
+					throw std::runtime_error(
+						"Node \"" + name + "\"'s mass should be a number.");
+				}
+
+				if (!std::isfinite(node.mass) || node.mass < 0.0f) {
+					throw std::runtime_error(
+						"Node \"" + name + "\"'s mass must be finite and nonnegative.");
+				}
+				object.erase(f);
+			}
+
 			if (auto f = object.find("camera"); f != object.end()) {
 				std::string ref;
 				try {

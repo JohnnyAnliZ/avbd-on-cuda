@@ -1,5 +1,6 @@
 {
     "C_Cpp.default.cppStandard": "c++20",
     "C_Cpp.default.intelliSenseMode": "msvc-x64",
-    "editor.acceptSuggestionOnCommitCharacter": false
+    "editor.acceptSuggestionOnCommitCharacter": false,
+    "C_Cpp.errorSquiggles": "disabled"
 }

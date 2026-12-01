@@ -43,6 +43,8 @@ void AVBD::init_vulkan_cuda_resources() {
         // Import the ENTIRE allocation into CUDA.
         workspace.Physics_Transforms_cuda_memory = importCudaMemory(memory_handle, workspace.Physics_Transforms.allocation.size);
 
+        closeInteropHandle(memory_handle);
+
         // Map only the buffer's range within that allocation.
         cudaExternalMemoryBufferDesc mapping{};
         mapping.offset = workspace.Physics_Transforms.allocation.offset;

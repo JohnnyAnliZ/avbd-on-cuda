@@ -48,7 +48,7 @@ struct AVBD : RTG::Application {
 
 	void init_application();
 	int initCuda(uint8_t *vkDeviceUUID, size_t UUID_SIZE);
-	void init_vulkan_cuda_resources();//
+	void init_vulkan_cuda_resources();//create and export vulkan buffers and semaphores and import into CUDA 
 	void init_shadow_mapping();
 	VkCommandPool command_pool = VK_NULL_HANDLE;
 	VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
@@ -82,7 +82,7 @@ struct AVBD : RTG::Application {
 	virtual void update(float dt) override;
 	virtual void on_input(InputEvent const &) override;
 
-	std::function<void(InputEvent const &)> action;\
+	std::function<void(InputEvent const &)> action;
 
 	//animation
 	float time = 0.0f;
