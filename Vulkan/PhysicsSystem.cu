@@ -1,10 +1,5 @@
 #include "PhysicsSystem.hpp"
-
-inline void checkCudaErrors(cudaError_t result) {
-    if (result != cudaSuccess) {
-        throw std::runtime_error(cudaGetErrorString(result));
-    }
-}
+#include "CudaHelpers.hpp"
 
 
 void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *body_from_locals, size_t count){

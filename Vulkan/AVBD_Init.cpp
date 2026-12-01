@@ -4,8 +4,6 @@
 #include "VK.hpp"
 
 #include <GLFW/glfw3.h>
-#include <
-
 
 //general initializing 
 void AVBD::init_application(){
@@ -132,20 +130,22 @@ void AVBD::init_application(){
 	{//create descriptor pool
 		uint32_t per_workspace = uint32_t(rtg.workspaces.size());
 
+		uint32_t uniform_buffers = 2;//1 descriptor per set, two set per workspace(Camera and Eye)
+		uint32_t storage_buffers = 3;//1 descriptor per set, three set per workspace(Two types of Transform, Lights)
 		std::array<VkDescriptorPoolSize, 2> pool_sizes{
 			VkDescriptorPoolSize{
 				.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-				.descriptorCount = 2 * per_workspace,//three descriptor per set, one set per workspace(Camera and Eye)
+				.descriptorCount = uniform_buffers * per_workspace,
 			},
 			VkDescriptorPoolSize{
 				.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-				.descriptorCount = 2 * per_workspace,//one descriptor per set, one set per workspace(Transform, Lights)
+				.descriptorCount = storage_buffers* per_workspace,
 			},
 		};
 		VkDescriptorPoolCreateInfo create_info{
 			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
 			.flags = 0,
-			.maxSets = 4 * per_workspace,
+			.maxSets = (uniform_buffers + storage_buffers) * per_workspace,
 			.poolSizeCount = uint32_t(pool_sizes.size()),
 			.pPoolSizes = pool_sizes.data(),
 		};
@@ -233,6 +233,18 @@ void AVBD::init_application(){
 			VK(vkAllocateDescriptorSets(rtg.device, &alloc_info, &workspace.Transforms_descriptors));
 			//NOTE: will fill in this descriptor set in render when buffers are [re-]allocated
 		}
+
+		{//allocate descriptor set for Physics Transforms descriptor
+			VkDescriptorSetAllocateInfo alloc_info{
+				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+				.descriptorPool = descriptor_pool,
+				.descriptorSetCount = 1,
+				.pSetLayouts = &lambertian_objects_pipeline.set1_Transforms,
+			};
+			VK(vkAllocateDescriptorSets(rtg.device, &alloc_info, &workspace.Physics_Transforms_descriptors));
+			//NOTE: will fill in this descriptor set in render when buffers are [re-]allocated
+		}
+
 		
 		{/*Write the descriptor sets for camera and eye, these only need to be updated once since they have fixed size 
 		(texture is as well, but that's handled in load_textures(). Also, shadow atlas descriptor set gets handled in shadow_init)*/
@@ -276,6 +288,8 @@ void AVBD::init_application(){
 				nullptr //pDescriptorCopies
 			);
 		}
+
+
 	}
 }   
 

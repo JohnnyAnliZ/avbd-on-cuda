@@ -48,6 +48,7 @@ struct AVBD : RTG::Application {
 
 	void init_application();
 	int initCuda(uint8_t *vkDeviceUUID, size_t UUID_SIZE);
+	void init_vulkan_cuda_resources();//
 	void init_shadow_mapping();
 	VkCommandPool command_pool = VK_NULL_HANDLE;
 	VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;

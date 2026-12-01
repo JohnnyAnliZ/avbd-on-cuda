@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cuda_runtime_api.h>
 #include "RTG.hpp"
 #include "Helpers.hpp"
+#include "Transform.hpp"
 
 struct Workspace {
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
@@ -27,9 +29,14 @@ struct Workspace {
     VkDescriptorSet Transforms_descriptors = VK_NULL_HANDLE;
 
     //transforms for GPU physically animated objects
-    Helpers::AllocatedBuffer Physics_Transforms_src;
     Helpers::AllocatedBuffer Physics_Transforms;
     VkDescriptorSet Physics_Transforms_descriptors = VK_NULL_HANDLE;
+
+    cudaExternalMemory_t Physics_Transforms_cuda_memory = nullptr;
+    Transform* Physics_Transforms_cuda_ptr = nullptr;
+
+    VkSemaphore Physics_ready = VK_NULL_HANDLE;
+    cudaExternalSemaphore_t Physics_ready_cuda = nullptr;
 
     Helpers::AllocatedImage Shadow_Atlas;
     VkImageView Shadow_Atlas_view = VK_NULL_HANDLE;

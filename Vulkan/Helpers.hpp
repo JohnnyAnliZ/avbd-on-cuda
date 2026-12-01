@@ -31,10 +31,12 @@ struct Helpers {
 		Mapped = 1,
 	};
 
+	VkExternalMemoryHandleTypeFlags extMemHandleType();
+
 	//allocate a block that works with given VkMemoryRequirements and VkMemoryPropertyFlag
-	Allocation allocate(VkMemoryRequirements const &req, VkMemoryPropertyFlags properties, MapFlag map = Unmapped);
+	Allocation allocate(VkMemoryRequirements const &req, VkMemoryPropertyFlags properties, MapFlag map = Unmapped, bool external = false);
 	//allocate a block of requested size and alignment from a memory with the given type index:
-	Allocation allocate(VkDeviceSize size, VkDeviceSize alignment, uint32_t memory_type_index, MapFlag map = Unmapped);
+	Allocation allocate(VkDeviceSize size, VkDeviceSize alignment, uint32_t memory_type_index, MapFlag map = Unmapped, bool external = false);
 
 	
 	//free an allocated block
@@ -48,7 +50,7 @@ struct Helpers {
 
 		//NOTE: could define default constructor, move constructor, move assignment, destructor for a bit more paranoia
 	};
-	AllocatedBuffer create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, MapFlag map = Unmapped);
+	AllocatedBuffer create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, MapFlag map = Unmapped, bool external = false);
 	void destroy_buffer(AllocatedBuffer &&allocated_buffer);
 
 	struct AllocatedImage {

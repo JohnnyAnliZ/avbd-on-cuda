@@ -198,7 +198,7 @@ void SceneSystem::load_scene() {
 				y = y * (1.0f / sy);
 				z = z * (1.0f / sz);
 
-				constexpr tolerance = 1e-4f;
+				constexpr float tolerance = 1e-4f;
 				if(std::abs(dot(x,y)) > tolerance || std::abs(dot(z,y)) > tolerance || std::abs(dot(x,z)) > tolerance){
 					throw std::runtime_error("Sheared rigid body: " + node->name);
 				}
@@ -299,11 +299,9 @@ void SceneSystem::load_scene() {
 		//flatten groups
 		for (const auto& [key, body_ids] : groups) {
 			const auto& mesh = meshes.at(key.mesh);
-			const auto& material =
-				scene72.meshes.at(key.mesh).material;
 
 			draw_batches.push_back(DrawBatch{
-				.pipeline = key.pipeline,
+				.pipelineId = (uint32_t)key.pipeline,
 				.materialId =
 					material_system.material_texture_descriptor_set_table.at(
 						key.material
@@ -311,10 +309,7 @@ void SceneSystem::load_scene() {
 				.firstVertex = mesh.verts.first,
 				.vertexCount = mesh.verts.count,
 				.firstInstance = uint32_t(instanceBodyIds.size()),
-				.instanceCount = uint32_t(body_ids.size()),
-				.isEnv = std::holds_alternative<
-					S72::Material::Environment
-				>(material->brdf)
+				.instanceCount = uint32_t(body_ids.size())
 			});
 
 			instanceBodyIds.insert(
@@ -324,9 +319,11 @@ void SceneSystem::load_scene() {
 			);
 		}
 
-		assert(rigid_bodies.size() == body_from_local.size());
+		body_count = (uint32_t)rigid_bodies.size();
+		assert(body_count == body_from_local.size());
 		physics_system.initialize(rigid_bodies.data(), body_from_local.data(), rigid_bodies.size());
 	}
+
 }
 
 void SceneSystem::update_scene(float dt) {

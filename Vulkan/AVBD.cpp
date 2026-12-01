@@ -1,5 +1,5 @@
 #include "AVBD.hpp"
-
+#include "CudaHelpers.hpp"
 #include "VK.hpp"
 
 #include <GLFW/glfw3.h>
@@ -25,13 +25,15 @@ AVBD::AVBD(RTG &rtg_)
 	                  pbr_objects_pipeline),
 	  scene_system(rtg_, scene72, material_system)
 {
-	// command pool, descriptor pool,
+	// command pool, descriptor pool, descriptor sets
 	init_application();
 	
 	std::cout << "LOADING SCENE" << std::endl;
 
 	// set up loaded cameras, put mesh data into the GPU vertex buffer
 	scene_system.load_scene();
+
+	init_vulkan_cuda_resources();
 
 	// load textures then build material descriptor sets
 	material_system.load_textures();
@@ -125,6 +127,26 @@ AVBD::~AVBD()
 		if (workspace.Transforms.handle != VK_NULL_HANDLE)
 		{
 			rtg.helpers.destroy_buffer(std::move(workspace.Transforms));
+		}
+		if (workspace.Physics_Transforms.handle != VK_NULL_HANDLE)
+		{
+			rtg.helpers.destroy_buffer(std::move(workspace.Transforms));
+		}
+		if (workspace.Physics_ready_cuda) {
+			checkCudaErrors(cudaDestroyExternalSemaphore(
+				workspace.Physics_ready_cuda
+			));
+		}
+		if (workspace.Physics_Transforms_cuda_ptr) {
+			checkCudaErrors(cudaFree(workspace.Physics_Transforms_cuda_ptr));
+		}
+		if (workspace.Physics_Transforms_cuda_memory) {
+			checkCudaErrors(cudaDestroyExternalMemory(
+				workspace.Physics_Transforms_cuda_memory
+			));
+		}
+		if (workspace.Physics_ready != VK_NULL_HANDLE) {
+			vkDestroySemaphore(rtg.device, workspace.Physics_ready, nullptr);
 		}
 		// Transforms_descriptors freed when pool is destroyed.
 	}
@@ -905,7 +927,6 @@ void AVBD::update(float dt)
 }
 
 // helper functions
-
 
 
 void AVBD::on_input(InputEvent const &evt)

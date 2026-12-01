@@ -76,7 +76,7 @@ struct SceneSystem {
 	PhysicsSystem physics_system;
 
 	struct BatchKey {
-		PhysicsPipeline pipeline;
+		MaterialSystem::MaterialType pipeline;
 		std::string material;
 		std::string mesh;
 
@@ -97,6 +97,8 @@ struct SceneSystem {
 	std::vector<DrawBatch> draw_batches;
 	
 	std::vector<uint32_t> instanceBodyIds;//index into the Transform, [firstInstance, firstInstance+instanceCount) is the transforms of the batch
+
+	uint32_t body_count = 0;
 
 	float time_elapsed = 0.0f;
 

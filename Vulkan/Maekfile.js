@@ -42,6 +42,7 @@ const main_objs = [
 	maek.CPP('RTG.cpp'),
 	maek.CPP('sejp.cpp'),
 	maek.CPP('Helpers.cpp'),
+	maek.CPP('WinMemHandleHelper.cpp'),
 	maek.CPP('S72.cpp'),
 	maek.CPP('main.cpp'),
 	maek.CPP('AVBD_Init.cpp'),
@@ -60,6 +61,7 @@ const cube_objs = [
 
 //maek.CUDA(...) builds a cuda source file:
 const cuda_objs = [
+	maek.CUDA('PhysicsSystem.cu'),
 	maek.CUDA('CUDA_init.cu'),
 ];
 
@@ -163,7 +165,8 @@ function custom_flags_and_rules() {
 		maek.options.CPPFlags = [
 			'-O2',
 			`-I${VULKAN_SDK}/include`,
-			`-I${GLFW_DIR}/include`
+			`-I${GLFW_DIR}/include`,
+			`/I${CUDA}/Include`,
 		];
 
 		maek.options.LINKLibs = [
@@ -193,6 +196,7 @@ function custom_flags_and_rules() {
 			'/wd4146', //-1U is unsigned
 			`/I${VULKAN_SDK}/Include`,
 			`/I../glfw-3.4.bin.WIN64/include`,
+			`/I${CUDA}/Include`,
 		];
 
 		maek.options.LINKLibs = [
@@ -223,6 +227,7 @@ function custom_flags_and_rules() {
 			`-I${VULKAN_SDK}/include`,
 			`-I/opt/homebrew/include`, //for brew-installed GLFW
 			`-I../glfw-3.4.bin.MACOS/include`, //for release from github
+			`/I${CUDA}/Include`,
 		];
 
 		maek.options.LINKLibs = [

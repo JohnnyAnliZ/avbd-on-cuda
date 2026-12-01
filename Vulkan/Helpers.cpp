@@ -32,30 +32,46 @@ Helpers::Allocation &Helpers::Allocation::operator=(Allocation &&from) {
 	return *this;
 }
 
+VkExternalMemoryHandleTypeFlags Helpers::extMemHandleType(){
+	#ifdef _WIN32
+	return VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+	#else
+	return VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+	#endif 
+}
+
 Helpers::Allocation::~Allocation() {
 	if (!(handle == VK_NULL_HANDLE && offset == 0 && size == 0 && mapped == nullptr)) {
 		std::cerr << "Destructing a non-empty Allocation; device memory will leak." << std::endl;
 	}
 }
 //----------------------------
-Helpers::Allocation Helpers::allocate(VkMemoryRequirements const &req, VkMemoryPropertyFlags properties, MapFlag map){
-	return allocate(req.size, req.alignment, find_memory_type(req.memoryTypeBits, properties), map);
+Helpers::Allocation Helpers::allocate(VkMemoryRequirements const &req, VkMemoryPropertyFlags properties, MapFlag map, bool external){
+	return allocate(req.size, req.alignment, find_memory_type(req.memoryTypeBits, properties), map, external);
 }
 //----------------------------
-Helpers::Allocation Helpers::allocate(VkDeviceSize size, VkDeviceSize alignment, uint32_t memory_type_index, MapFlag map){
-	Helpers::Allocation allocation;
+Helpers::Allocation Helpers::allocate(VkDeviceSize size, VkDeviceSize alignment, uint32_t memory_type_index, MapFlag map, bool external){
+	Helpers::Allocation allocation{};
+
+	VkExportMemoryAllocateInfoKHR export_info{
+		.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO_KHR,
+		.handleTypes = extMemHandleType(),
+	};
+
 	VkMemoryAllocateInfo alloc_info{
 		.sType =VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+		.pNext = external ? &export_info : nullptr,
 		.allocationSize = size,
 		.memoryTypeIndex = memory_type_index,
 	};
+
 	VK(vkAllocateMemory(rtg.device, &alloc_info, nullptr, &allocation.handle));
 
 	allocation.size = size;
 	allocation.offset = 0;
 
 	if(map == Mapped){
-		VK(vkMapMemory(rtg.device, allocation.handle, (uint32_t)allocation.offset, allocation.size, 0, &allocation.mapped));
+		VK(vkMapMemory(rtg.device, allocation.handle, allocation.offset, allocation.size, 0, &allocation.mapped));
 	}
 	return allocation;
 }
@@ -74,22 +90,30 @@ void Helpers::free(Helpers::Allocation &&allocation){
 
 //----------------------------
 
-Helpers::AllocatedBuffer Helpers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, MapFlag map) {
-	AllocatedBuffer buffer;
+Helpers::AllocatedBuffer Helpers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, MapFlag map, bool external) {
+	AllocatedBuffer buffer{};
 	//create buffer
+
+	VkExternalMemoryBufferCreateInfo extern_info{
+		.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
+		.handleTypes = extMemHandleType(),
+	};
+
 	VkBufferCreateInfo create_info{
 		.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+		.pNext = external ? &extern_info : nullptr,
 		.size = size,
 		.usage = usage,
 		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
 	};
+
 	VK(vkCreateBuffer(rtg.device, &create_info, nullptr, &buffer.handle));
 	buffer.size = size;
 	//determine memory requirements
 	VkMemoryRequirements req;
 	vkGetBufferMemoryRequirements(rtg.device, buffer.handle, &req);
 	//allocate memory
-	buffer.allocation = allocate(req, properties, map);
+	buffer.allocation = allocate(req, properties, map, external);
 	//bind memory
 	VK(vkBindBufferMemory(rtg.device, buffer.handle, buffer.allocation.handle, buffer.allocation.offset ));
 	return buffer;
