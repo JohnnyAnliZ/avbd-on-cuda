@@ -39,7 +39,6 @@ AVBD::AVBD(RTG &rtg_)
 	material_system.load_textures();
 	material_system.load_materials();
 
-
 	std::cout<<"INITIALIZING shadows"<<std::endl;
 
 	// stuff for shadow_mapping(framebuffers, allocating image and stuff)
@@ -59,7 +58,7 @@ AVBD::~AVBD()
 
 	// texture/material cleanup is handled by material_system destructor
 
-	// scene_system destructor frees object_vertices buffer
+	// scene_system destructor frees its own buffers
 
 	if (swapchain_depth_image.handle != VK_NULL_HANDLE)
 	{
@@ -825,6 +824,56 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 			}
 			index_offset += (uint32_t)scene_system.pbr_object_instances.size(); // update index_offset for the next batch of instances
 		}
+
+		//draw the rigid body draw_batches 
+		for(const SceneSystem::DrawBatch &batch : scene_system.draw_batches){
+			if(batch.pipelineId == static_cast<uint32_t>(MaterialSystem::MaterialType::PBR)){
+				vkCmdBindPipeline(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pbr_physics_objects_pipeline.handle);
+				{ ////bind Lights and Transforms descriptor sets: (shared by env_mirror and pbr objects)
+					std::array<VkDescriptorSet, 2> descriptor_sets{
+						workspace.Eye_descriptors,		  // 0, Eye
+						workspace.Physics_Transforms_descriptors, // 1, Transforms
+					};
+					vkCmdBindDescriptorSets(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pbr_physics_objects_pipeline.layout,
+											0, uint32_t(descriptor_sets.size()), descriptor_sets.data(), 0, nullptr);
+
+					vkCmdBindDescriptorSets(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pbr_physics_objects_pipeline.layout,
+											3, 1, &workspace.Lights_descriptors, 0, nullptr);
+
+					vkCmdBindDescriptorSets(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pbr_physics_objects_pipeline.layout,
+											4, 1, &workspace.Shadow_Atlas_descriptors, 0, nullptr);
+					vkCmdBindDescriptorSets(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pbr_physics_objects_pipeline.layout,
+											5, 1, &scene_system.BodyIds_descriptors, 0, nullptr);
+				}
+
+				{ // push constants for pbr pipeline
+					PbrObjectsPipeline::Push push{
+						.exposure = (float)rtg.configuration.exposure,
+						.tone_map_op = (uint32_t)rtg.configuration.tone_map_op,
+						.light_count = (uint32_t)scene_system.lights.size(),
+					};
+					vkCmdPushConstants(workspace.command_buffer, pbr_physics_objects_pipeline.layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+									   0, sizeof(push), &push);
+				}
+				// bind texture descriptor set
+				vkCmdBindDescriptorSets(
+					workspace.command_buffer,
+					VK_PIPELINE_BIND_POINT_GRAPHICS,
+					pbr_objects_pipeline.layout,
+					2, 1, &material_system.texture_descriptor_sets[batch.materialId],
+					0, nullptr);
+				vkCmdDraw(workspace.command_buffer, batch.vertexCount, batch.instanceCount, batch.firstVertex, batch.firstInstance);		
+			}
+			else if(batch.pipelineId == static_cast<uint32_t>(MaterialSystem::MaterialType::LAMBERTIAN)){
+				vkCmdBindPipeline(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, lambertian_objects_pipeline.handle);
+				std::cout<<"NOT implemented"<<std::endl;
+			}
+			else if(batch.pipelineId == static_cast<uint32_t>(MaterialSystem::MaterialType::ENVMIRROR)){
+				vkCmdBindPipeline(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, env_mirror_objects_pipeline.handle);
+				std::cout<<"NOT implemented"<<std::endl;
+			}			
+		}
+
 		vkCmdEndRenderPass(workspace.command_buffer);
 	}
 

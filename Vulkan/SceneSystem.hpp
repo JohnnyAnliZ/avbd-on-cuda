@@ -102,6 +102,11 @@ struct SceneSystem {
 
 	float time_elapsed = 0.0f;
 
+	//GPU descriptors 
+	VkDescriptorSetLayout BodyIds_layout;
+	Helpers::AllocatedBuffer BodyIds;
+	VkDescriptorSet BodyIds_descriptors = VK_NULL_HANDLE;
+
 	//------lights and shadow stuff-------
 	struct point { uint32_t x, y; };
 	std::vector<Light> lights;

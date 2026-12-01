@@ -32,6 +32,7 @@ struct Workspace {
     Helpers::AllocatedBuffer Physics_Transforms;
     VkDescriptorSet Physics_Transforms_descriptors = VK_NULL_HANDLE;
 
+    //resources for the rendering pipeline
     cudaExternalMemory_t Physics_Transforms_cuda_memory = nullptr;
     Transform* Physics_Transforms_cuda_ptr = nullptr;
 

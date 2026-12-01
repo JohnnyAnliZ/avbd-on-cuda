@@ -7,12 +7,23 @@ static uint32_t vert_code[] =
 #include "spv/objects.vert.inl"
 ;
 
+static uint32_t physics_vert_code[] = 
+#include "spv/physics_objects.vert.inl"
+;
+
 static uint32_t frag_code[] = 
 #include "spv/pbr_objects.frag.inl"
 ;
 
-void PbrObjectsPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t subpass){
-    VkShaderModule vert_module = rtg.helpers.create_shader_module(vert_code);
+void PbrObjectsPipeline::create(RTG &,VkRenderPass render_pass, uint32_t subpass){
+    create_impl(rtg, render_pass, subpass, vert_code);
+}
+
+void PbrPhysicsObjectPipeline::create(RTG &,VkRenderPass render_pass, uint32_t subpass){
+    create_impl(rtg, render_pass, subpass, physics_vert_code);
+}
+
+void PbrObjectsPipeline::create_impl(RTG &rtg, VkRenderPass render_pass, uint32_t subpass, VkShaderModule vert_module){
     VkShaderModule frag_module = rtg.helpers.create_shader_module(frag_code);
 
     { //the set0_Eye layout holds eye position in a uniform buffer used in the fragment shader for lighting calculations:
@@ -107,6 +118,26 @@ void PbrObjectsPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t sub
             .pBindings = bindings.data(),
         };
         VK(vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &set4_Shadows));
+    }
+
+    //bodyIds for physics objects (to get the transform)
+    if(bodyIds_layout != VK_NULL_HANDLE){
+		std::array< VkDescriptorSetLayoutBinding, 1 > bindings{
+			VkDescriptorSetLayoutBinding{
+				.binding = 0,
+				.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				.descriptorCount = 1,
+				.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+			},
+		};
+		
+		VkDescriptorSetLayoutCreateInfo create_info{
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+			.bindingCount = uint32_t(bindings.size()),
+			.pBindings = bindings.data(),
+		};
+
+		VK( vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &set5_BodyIds) );        
     }    
 
 
@@ -266,5 +297,9 @@ void PbrObjectsPipeline::destroy(RTG &rtg){
     if (set4_Shadows != VK_NULL_HANDLE) {
 		vkDestroyDescriptorSetLayout(rtg.device, set4_Shadows, nullptr);
 		set4_Shadows = VK_NULL_HANDLE;
+	}
+    if (set5_BodyIds != VK_NULL_HANDLE) {
+		vkDestroyDescriptorSetLayout(rtg.device, set5_BodyIds, nullptr);
+		set5_BodyIds = VK_NULL_HANDLE;
 	}
 }

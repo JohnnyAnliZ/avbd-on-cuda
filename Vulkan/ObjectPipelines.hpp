@@ -52,7 +52,7 @@ struct PbrObjectsPipeline{
     VkDescriptorSetLayout set2_TEXTURE = VK_NULL_HANDLE;
     VkDescriptorSetLayout set3_Lights = VK_NULL_HANDLE;
     VkDescriptorSetLayout set4_Shadows = VK_NULL_HANDLE;
-
+    VkDescriptorSetLayout set5_BodyIds = VK_NULL_HANDLE;
 
     //push constants
     struct Push{
@@ -66,6 +66,16 @@ struct PbrObjectsPipeline{
     VkPipelineLayout layout = VK_NULL_HANDLE;
     using Vertex = PosNorTanTexVertex;
     VkPipeline handle = VK_NULL_HANDLE;
-    void create(RTG &,VkRenderPass render_pass, uint32_t subpass);
-    void destroy(RTG &);
+    virtual void create(RTG &,VkRenderPass render_pass, uint32_t subpass);
+    virtual void destroy(RTG &);
+
+    protected:
+    void create_impl(
+        RTG&, VkRenderPass, uint32_t subpass,
+        VkShaderModule vertex_shader
+    );
+};
+
+struct PbrPhysicsObjectPipeline : PbrObjectsPipeline{
+    void create(RTG &,VkRenderPass render_pass, uint32_t subpass) override;
 };

@@ -26,6 +26,9 @@ SceneSystem::~SceneSystem() {
 	if (object_vertices.handle != VK_NULL_HANDLE) {
 		rtg.helpers.destroy_buffer(std::move(object_vertices));
 	}
+	if (BodyIds.handle != VK_NULL_HANDLE) {
+		rtg.helpers.destroy_buffer(std::move(BodyIds));
+	}
 }
 
 void SceneSystem::load_scene() {
@@ -150,7 +153,6 @@ void SceneSystem::load_scene() {
 			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, Helpers::Unmapped);
 		rtg.helpers.transfer_to_buffer(vertices.data(), bytes, object_vertices);
 	}
-
 
 	{//GPU rigid body objects prep work
 		//this block does three things
@@ -319,11 +321,74 @@ void SceneSystem::load_scene() {
 			);
 		}
 
+		{//allocate descriptor set for instanceBodyIds descriptor (only one) 
+			std::array<VkDescriptorSetLayoutBinding, 1> bindings{
+				VkDescriptorSetLayoutBinding{
+					.binding = 0,
+					.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+					.descriptorCount = 1,
+					.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+				}
+			};
+
+			VkDescriptorSetLayoutCreateInfo create_info{
+				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+				.bindingCount = uint32_t(bindings.size()),
+				.pBindings = bindings.data(),
+			};
+			VK(vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &BodyIds_layout));
+			VkDescriptorSetAllocateInfo alloc_info{
+				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+				.descriptorPool = descriptor_pool,
+				.descriptorSetCount = 1,
+				.pSetLayouts = &BodyIds_layout,
+			};
+			VK(vkAllocateDescriptorSets(rtg.device, &alloc_info, &BodyIds_descriptors));
+			//NOTE: will fill in this descriptor set when buffers are ready
+		}
+
+		//buffers for bodyIds 
+		const VkDeviceSize BodyIds_bytes = instanceBodyIds.size() * sizeof(uint32_t);
+		BodyIds = rtg.helpers.create_buffer(
+			BodyIds_bytes,
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+			Helpers::Unmapped
+		);
+
+		{/*Write the instanceBodyIds descriptor for vertex shader to use*/
+			VkDescriptorBufferInfo BodyIds_info{
+				.buffer = BodyIds.handle,
+				.offset = 0,
+				.range = BodyIds.size,
+			};
+
+			std::array<VkWriteDescriptorSet, 1> writes{
+				VkWriteDescriptorSet{
+					.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+					.dstSet = BodyIds_descriptors,
+					.dstBinding = 0,
+					.dstArrayElement = 0,
+					.descriptorCount = 1,
+					.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+					.pBufferInfo = &BodyIds_info,
+				}
+			};
+
+			vkUpdateDescriptorSets(
+				rtg.device, //device
+				uint32_t(writes.size()), //descriptorWriteCount
+				writes.data(), //pDescriptorWrites
+				0, //descriptorCopyCount
+				nullptr //pDescriptorCopies
+			);
+		}
+		rtg.helpers.transfer_to_buffer(instanceBodyIds.data(), bytes, BodyIds);
+
 		body_count = (uint32_t)rigid_bodies.size();
 		assert(body_count == body_from_local.size());
 		physics_system.initialize(rigid_bodies.data(), body_from_local.data(), rigid_bodies.size());
 	}
-
 }
 
 void SceneSystem::update_scene(float dt) {

@@ -44,6 +44,7 @@ struct AVBD : RTG::Application {
 	LambertianObjectsPipeline lambertian_objects_pipeline;
 	EnvMirrorObjectsPipeline env_mirror_objects_pipeline;
 	PbrObjectsPipeline pbr_objects_pipeline;
+	PbrPhysicsObjectPipeline pbr_physics_objects_pipeline;
 	Shadow2DPipeline shadow_2D_pipeline;
 
 	void init_application();
@@ -53,7 +54,7 @@ struct AVBD : RTG::Application {
 	VkCommandPool command_pool = VK_NULL_HANDLE;
 	VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
 	std::vector<Workspace> workspaces;
-
+	
 	//-------------------------------------------------------------------
 	// scene72 is owned here so both systems can reference it by address
 	S72 scene72;
