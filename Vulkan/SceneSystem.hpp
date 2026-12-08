@@ -87,7 +87,8 @@ struct SceneSystem {
 	};
 	struct DrawBatch {
 		uint32_t pipelineId;
-		uint32_t materialId;
+		std::string materialName;
+		uint32_t materialId = 0;
 		uint32_t firstVertex;//vertex buffer shared with cpu objects
 		uint32_t vertexCount;
 		uint32_t firstInstance;
@@ -117,7 +118,14 @@ struct SceneSystem {
 	uint32_t atlas_size = 0;
 	bool shadows_on = true;
 	bool shadow_dump = false;
-	void draw_all_objects(VkCommandBuffer const &cmd, mat4 const &LIGHTS_CLIP_FROM_WORLD, vec4 const &_shadow_atlas);
+	void draw_all_objects(
+		VkCommandBuffer const &cmd, 
+		mat4 const &LIGHTS_CLIP_FROM_WORLD, 
+		vec4 const &_shadow_atlas, 
+		const Shadow2DPipeline& shadow_pipeline,
+    	VkDescriptorSet transforms,
+		const Shadow2DPipeline& physics_shadow_pipeline,
+		VkDescriptorSet physics_transforms);
 
 	//----Camera and view state----
 	CameraMode camera_mode      = CameraMode::Scene;

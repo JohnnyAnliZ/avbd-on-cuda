@@ -62,7 +62,7 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
 }
 
 PhysicsSystem::~PhysicsSystem(){
-    if(deviceBodies != nullptr){
-        cudaFree(deviceBodies);
-    }
+    if(deviceBodies != nullptr) cudaFree(deviceBodies);
+    if (device_BODY_FROM_LOCALS) cudaFree(device_BODY_FROM_LOCALS);
+    if (device_BODY_FROM_LOCAL_NORMALS) cudaFree(device_BODY_FROM_LOCAL_NORMALS);
 }

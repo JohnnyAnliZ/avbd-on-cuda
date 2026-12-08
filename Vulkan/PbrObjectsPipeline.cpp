@@ -150,12 +150,13 @@ void PbrObjectsPipeline::create_impl(RTG &rtg, VkRenderPass render_pass, uint32_
             .size = sizeof(Push),
         };
 
-        std::array<VkDescriptorSetLayout, 5> layouts{
+        std::array<VkDescriptorSetLayout, 6> layouts{
 			set0_Eye,
             set1_Transforms,
             set2_TEXTURE,
             set3_Lights,
             set4_Shadows,
+            set5_BodyIds,
 		};
 
         VkPipelineLayoutCreateInfo create_info{

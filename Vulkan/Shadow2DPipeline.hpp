@@ -7,6 +7,8 @@
 struct Shadow2DPipeline{
     //descriptor set layouts
     VkDescriptorSetLayout set0_Transforms =VK_NULL_HANDLE;
+    VkDescriptorSetLayout set1_BodyIds =VK_NULL_HANDLE;
+
 
     //push cosntants
     struct Push{

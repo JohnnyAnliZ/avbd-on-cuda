@@ -39,6 +39,15 @@ AVBD::AVBD(RTG &rtg_)
 	material_system.load_textures();
 	material_system.load_materials();
 
+	{// material_texture_descriptor_set_table doesn't get filled till after material_system.load_materials, so get the Ids after
+		const auto& material_ids =
+		material_system.material_texture_descriptor_set_table;
+
+		for (auto& batch : scene_system.draw_batches) {
+			batch.materialId = material_ids.at(batch.materialName);
+		}
+	}
+
 	std::cout<<"INITIALIZING shadows"<<std::endl;
 
 	// stuff for shadow_mapping(framebuffers, allocating image and stuff)
@@ -127,10 +136,6 @@ AVBD::~AVBD()
 		{
 			rtg.helpers.destroy_buffer(std::move(workspace.Transforms));
 		}
-		if (workspace.Physics_Transforms.handle != VK_NULL_HANDLE)
-		{
-			rtg.helpers.destroy_buffer(std::move(workspace.Transforms));
-		}
 		if (workspace.Physics_ready_cuda) {
 			checkCudaErrors(cudaDestroyExternalSemaphore(
 				workspace.Physics_ready_cuda
@@ -143,6 +148,10 @@ AVBD::~AVBD()
 			checkCudaErrors(cudaDestroyExternalMemory(
 				workspace.Physics_Transforms_cuda_memory
 			));
+		}
+		if (workspace.Physics_Transforms.handle != VK_NULL_HANDLE)
+		{
+			rtg.helpers.destroy_buffer(std::move(workspace.Physics_Transforms));
 		}
 		if (workspace.Physics_ready != VK_NULL_HANDLE) {
 			vkDestroySemaphore(rtg.device, workspace.Physics_ready, nullptr);
@@ -163,6 +172,7 @@ AVBD::~AVBD()
 	lambertian_objects_pipeline.destroy(rtg);
 	env_mirror_objects_pipeline.destroy(rtg);
 	pbr_objects_pipeline.destroy(rtg);
+	pbr_physics_objects_pipeline.destroy(rtg);
 	shadow_2D_pipeline.destroy(rtg);
 
 	if (command_pool != VK_NULL_HANDLE)
@@ -266,6 +276,11 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 	Workspace &workspace = workspaces[render_params.workspace_index];
 	[[maybe_unused]] VkFramebuffer framebuffer = swapchain_framebuffers[render_params.image_index];
 
+	bool render_physics = scene_system.body_count > 0
+		&& workspace.Physics_Transforms_cuda_ptr != nullptr
+		&& workspace.Physics_ready != VK_NULL_HANDLE
+		&& workspace.Physics_ready_cuda != nullptr;
+
 	VK(vkResetCommandBuffer(workspace.command_buffer, 0));
 	{ // begin recording
 		VkCommandBufferBeginInfo begin_info{
@@ -275,7 +290,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 		VK(vkBeginCommandBuffer(workspace.command_buffer, &begin_info));
 	}
 	//AVBD physics solver
-	{
+	if(render_physics){
 		//construct an input 
 		PhysicsInput physics_input{};
 		scene_system.physics_system.AVBD_step(physics_input, scene_system.CLIP_FROM_WORLD, workspace.Physics_Transforms_cuda_ptr);
@@ -512,7 +527,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 							 0, nullptr);
 	}
 
-	{//transfer ownership of transform buffers from cuda to vulkan (vulkan acquire -> vertex shader read) 
+	if(render_physics){//transfer ownership of transform buffers from cuda to vulkan (vulkan acquire -> vertex shader read) 
 		VkBufferMemoryBarrier buffer_barrier{
 			.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
 			.srcAccessMask = 0,
@@ -553,21 +568,6 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 		vkCmdBeginRenderPass(workspace.command_buffer, &begin_info, VK_SUBPASS_CONTENTS_INLINE);
 		
 		{ // draw with the shadow map pipeline
-			vkCmdBindPipeline(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_2D_pipeline.handle);
-
-			{ // use scene_system.object_vertices (offset 0) as vertex buffer binding 0: they all share vertex buffer
-				std::array<VkBuffer, 1> vertex_buffers{scene_system.object_vertices.handle};
-				std::array<VkDeviceSize, 1> offsets{0};
-				vkCmdBindVertexBuffers(workspace.command_buffer, 0, uint32_t(vertex_buffers.size()), vertex_buffers.data(), offsets.data());
-			}
-
-			{ // bind Transform
-				std::array<VkDescriptorSet, 1> descriptor_sets{
-					workspace.Transforms_descriptors, // 0, Transforms
-				};
-				vkCmdBindDescriptorSets(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_2D_pipeline.layout,
-										0, uint32_t(descriptor_sets.size()), descriptor_sets.data(), 0, nullptr);
-			}
 
 			for (uint32_t i = 0; i < scene_system.lights.size(); i++)
 			{
@@ -585,13 +585,28 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 
 					for (uint32_t j = 0; j < 6; j++)
 					{	
-						scene_system.draw_all_objects(workspace.command_buffer, scene_system.lights[i].CLIP_FROM_WORLD[j], scene_system.lights[i].shadow_atlases[j]);
+						scene_system.draw_all_objects(
+							workspace.command_buffer, 
+							scene_system.lights[i].CLIP_FROM_WORLD[j], 
+							scene_system.lights[i].shadow_atlases[j], 
+							shadow_2D_pipeline,
+							workspace.Transforms_descriptors,
+							physics_shadow_2D_pipeline,
+							render_physics ? workspace.Physics_Transforms_descriptors : VK_NULL_HANDLE
+							);
 					}
 				}
 				else
 				{ // spot
 					// std::cout<<"computing scene_system.CLIP_FROM_WORLD for: fov "<< scene_system.lights[i].fov << "direction: "<<scene_system.lights[i].direction.convert_to_string()<<std::endl;
-					scene_system.draw_all_objects(workspace.command_buffer, scene_system.lights[i].CLIP_FROM_WORLD[0], scene_system.lights[i].shadow_atlases[0]);
+					scene_system.draw_all_objects(
+						workspace.command_buffer, 
+						scene_system.lights[i].CLIP_FROM_WORLD[0], 
+						scene_system.lights[i].shadow_atlases[0],
+						shadow_2D_pipeline,
+						workspace.Transforms_descriptors,
+						physics_shadow_2D_pipeline,
+						render_physics ? workspace.Physics_Transforms_descriptors : VK_NULL_HANDLE);
 				}
 			}
 		}
@@ -880,7 +895,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 				vkCmdBindDescriptorSets(
 					workspace.command_buffer,
 					VK_PIPELINE_BIND_POINT_GRAPHICS,
-					pbr_objects_pipeline.layout,
+					pbr_physics_objects_pipeline.layout,
 					2, 1, &material_system.texture_descriptor_sets[batch.materialId],
 					0, nullptr);
 				vkCmdDraw(workspace.command_buffer, batch.vertexCount, batch.instanceCount, batch.firstVertex, batch.firstInstance);		
@@ -898,7 +913,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 		vkCmdEndRenderPass(workspace.command_buffer);
 	}
 
-	{//transfer rigid body transforms buffer back to cuda		
+	if(render_physics){//transfer rigid body transforms buffer back to cuda		
 		VkBufferMemoryBarrier buffer_barrier{
 			.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
 			.srcAccessMask = VK_ACCESS_SHADER_READ_BIT,
@@ -938,7 +953,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 		};
 		VkSubmitInfo submit_info{
 			.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-			.waitSemaphoreCount = (uint32_t)(wait_semaphores.size()),
+			.waitSemaphoreCount = render_physics ? 2u : 1u,
 			.pWaitSemaphores = wait_semaphores.data(),
 			.pWaitDstStageMask = wait_stages.data(),
 			.commandBufferCount = 1,

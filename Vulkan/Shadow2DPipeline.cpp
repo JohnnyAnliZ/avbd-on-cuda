@@ -91,6 +91,8 @@ void AVBD::init_shadow_mapping(){
     }
 
 	shadow_2D_pipeline.create(rtg, shadow_pass, 0);
+	physics_shadow_2D_pipeline.create(rtg, shadow_pass, 0);
+
     scene_system.shadow_pipe_layout = shadow_2D_pipeline.layout;
     std::cout<<"created shadow pass pipeline"<<std::endl;
 
@@ -228,7 +230,30 @@ void AVBD::init_shadow_mapping(){
     }
 }
 
-void SceneSystem::draw_all_objects(VkCommandBuffer const &cmd, mat4 const &LIGHTS_CLIP_FROM_WORLD, vec4 const &_shadow_atlas){
+void SceneSystem::draw_all_objects(
+    VkCommandBuffer const &cmd, 
+    mat4 const &LIGHTS_CLIP_FROM_WORLD, 
+    vec4 const &_shadow_atlas, 
+    const Shadow2DPipeline& shadow_pipeline,
+    VkDescriptorSet transforms,
+    const Shadow2DPipeline& physics_shadow_pipeline,
+    VkDescriptorSet physics_transforms
+){
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_pipeline.handle);
+
+    { // use scene_system.object_vertices (offset 0) as vertex buffer binding 0: they all share vertex buffer
+        std::array<VkBuffer, 1> vertex_buffers{object_vertices.handle};
+        std::array<VkDeviceSize, 1> offsets{0};
+        vkCmdBindVertexBuffers(cmd, 0, uint32_t(vertex_buffers.size()), vertex_buffers.data(), offsets.data());
+    }
+
+    { // bind Transform
+        std::array<VkDescriptorSet, 1> descriptor_sets{
+            transforms, // 0, Transforms
+        };
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_pipeline.layout,
+                                0, uint32_t(descriptor_sets.size()), descriptor_sets.data(), 0, nullptr);
+    }
     //push constants
     Shadow2DPipeline::Push push{
         .LIGHT_CLIP_FROM_WORLD = LIGHTS_CLIP_FROM_WORLD,
@@ -292,6 +317,33 @@ void SceneSystem::draw_all_objects(VkCommandBuffer const &cmd, mat4 const &LIGHT
             vkCmdDraw(cmd, inst.vertices.count, 1, inst.vertices.first, (index+index_offset));
         }
     }
+
+    //draw all the rigid bodies
+    if (physics_transforms != VK_NULL_HANDLE && !draw_batches.empty()) {
+        const auto& pipeline = physics_shadow_pipeline;
+
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle);
+
+        const VkDescriptorSet sets[] = {
+            physics_transforms,
+            BodyIds_descriptors,
+        };
+        vkCmdBindDescriptorSets(
+            cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout,
+            0, 2, sets, 0, nullptr
+        );
+
+        // Reuse the light matrix already in this function's push struct.
+        vkCmdPushConstants(
+            cmd, pipeline.layout, VK_SHADER_STAGE_VERTEX_BIT,
+            0, sizeof(push), &push
+        );
+
+        for (const DrawBatch& batch : draw_batches) {
+            vkCmdDraw(cmd, batch.vertexCount, batch.instanceCount,
+                    batch.firstVertex, batch.firstInstance);
+        }
+    }
 }
 
 
@@ -316,7 +368,27 @@ void Shadow2DPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t subpa
         };
         VK(vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &set0_Transforms));
     }
+
+    {//the set1_BodyIds layout holds an array of bodyIds for physics objects (to get the transform)
+		std::array< VkDescriptorSetLayoutBinding, 1 > bindings{
+			VkDescriptorSetLayoutBinding{
+				.binding = 0,
+				.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				.descriptorCount = 1,
+				.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+			},
+		};
+		
+		VkDescriptorSetLayoutCreateInfo create_info{
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+			.bindingCount = uint32_t(bindings.size()),
+			.pBindings = bindings.data(),
+		};
+
+		VK( vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &set1_BodyIds) );    
+    }
     
+
 
     {//create pipeline layout
         VkPushConstantRange range{
@@ -325,8 +397,9 @@ void Shadow2DPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t subpa
             .size = sizeof(Push),
         };
 
-        std::array< VkDescriptorSetLayout, 1 > layouts{
-			set0_Transforms
+        std::array< VkDescriptorSetLayout, 2 > layouts{
+			set0_Transforms,
+            set1_BodyIds,
 		};
 
         VkPipelineLayoutCreateInfo create_info{

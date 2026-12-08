@@ -309,10 +309,7 @@ void SceneSystem::load_scene() {
 
 			draw_batches.push_back(DrawBatch{
 				.pipelineId = (uint32_t)key.pipeline,
-				.materialId =
-					material_system.material_texture_descriptor_set_table.at(
-						key.material
-					),
+				.materialName = key.material,
 				.firstVertex = mesh.verts.first,
 				.vertexCount = mesh.verts.count,
 				.firstInstance = uint32_t(instanceBodyIds.size()),
@@ -325,6 +322,8 @@ void SceneSystem::load_scene() {
 				body_ids.end()
 			);
 		}
+		
+		if (instanceBodyIds.empty()) return;
 
 		//buffers for bodyIds 
 		const VkDeviceSize BodyIds_bytes = instanceBodyIds.size() * sizeof(uint32_t);

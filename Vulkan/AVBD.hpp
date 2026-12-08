@@ -46,6 +46,8 @@ struct AVBD : RTG::Application {
 	PbrObjectsPipeline pbr_objects_pipeline;
 	PbrPhysicsObjectPipeline pbr_physics_objects_pipeline;
 	Shadow2DPipeline shadow_2D_pipeline;
+	Shadow2DPipeline physics_shadow_2D_pipeline;
+
 
 	void init_application();
 	int initCuda(uint8_t *vkDeviceUUID, size_t UUID_SIZE);
