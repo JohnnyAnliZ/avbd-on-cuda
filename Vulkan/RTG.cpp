@@ -403,6 +403,8 @@ RTG::RTG(Configuration const &configuration_) : helpers(*this) {
 			#endif
 		}
 
+
+
 		{ //create the logical device:
 			std::vector< VkDeviceQueueCreateInfo > queue_create_infos;
 			std::set< uint32_t > unique_queue_families{
@@ -420,8 +422,46 @@ RTG::RTG(Configuration const &configuration_) : helpers(*this) {
 				});
 			}
 
+			//check for maintenance8
+			uint32_t extension_count = 0;
+			VK(vkEnumerateDeviceExtensionProperties(
+				physical_device, nullptr, &extension_count, nullptr
+			));
+
+			std::vector<VkExtensionProperties> available_extensions(extension_count);
+			VK(vkEnumerateDeviceExtensionProperties(
+				physical_device, nullptr, &extension_count, available_extensions.data()
+			));
+			available_extensions.resize(extension_count);
+
+			bool has_maintenance8 = false;
+			for (const auto& ext : available_extensions) {
+				if (std::strcmp(ext.extensionName, VK_KHR_MAINTENANCE_8_EXTENSION_NAME) == 0) {
+					has_maintenance8 = true;
+					break;
+				}
+			}
+
+			VkPhysicalDeviceMaintenance8FeaturesKHR maintenance8{};
+			maintenance8.sType =
+				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_8_FEATURES_KHR;
+
+			configuration.supports_maintenance8 = false;
+			if (has_maintenance8) {
+				VkPhysicalDeviceFeatures2 features{};
+				features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+				features.pNext = &maintenance8;
+				vkGetPhysicalDeviceFeatures2(physical_device, &features);
+
+				configuration.supports_maintenance8 = maintenance8.maintenance8 == VK_TRUE;
+				if (configuration.supports_maintenance8) {
+					device_extensions.emplace_back(VK_KHR_MAINTENANCE_8_EXTENSION_NAME);
+				}
+			}
+
 			VkDeviceCreateInfo create_info{
 				.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+				.pNext = configuration.supports_maintenance8 ? &maintenance8 : nullptr,
 				.queueCreateInfoCount = uint32_t(queue_create_infos.size()),
 				.pQueueCreateInfos = queue_create_infos.data(),
 

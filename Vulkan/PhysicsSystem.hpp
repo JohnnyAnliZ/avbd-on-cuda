@@ -1,5 +1,6 @@
 #pragma once
 #include "mat4.hpp"
+#include "Transform.hpp"
 #include <cstddef>
 
 struct RigidBody {
@@ -15,8 +16,8 @@ struct RigidBody {
 };
 
 struct PhysicsInput {
-    int selectedBody;
-    vec3 impulse;
+    int selectedBody = -1;
+    vec3 impulse = vec3(0.0f, 0.0f, 0.0f);
 };
 
 
@@ -28,12 +29,15 @@ public:
     PhysicsSystem(const PhysicsSystem&) = delete;
     PhysicsSystem& operator=(const PhysicsSystem&) = delete;
 
-    void initialize(const RigidBody* bodies, const mat4* body_from_locals, size_t count);
+    void initialize(const RigidBody* bodies, const mat4* BODY_FROM_LOCALS, const mat4* BODY_FROM_LOCAL_NORMALS, size_t count);
+
+    void AVBD_step(PhysicsInput input, const mat4 &CLIP_FROM_WORLD, Transform *output);
 
 private:
-	//buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for 
-	//physics calculations
+	//buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for physics calculations
     RigidBody* deviceBodies = nullptr;
-    mat4* device_body_from_locals = nullptr;
+    mat4* device_BODY_FROM_LOCALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
+    mat4* device_BODY_FROM_LOCAL_NORMALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
+
     size_t bodyCount = 0;
 };

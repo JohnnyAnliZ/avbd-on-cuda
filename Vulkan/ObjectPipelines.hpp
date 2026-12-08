@@ -77,5 +77,5 @@ struct PbrObjectsPipeline{
 };
 
 struct PbrPhysicsObjectPipeline : PbrObjectsPipeline{
-    void create(RTG &,VkRenderPass render_pass, uint32_t subpass) override;
+    void create(RTG &rtg,VkRenderPass render_pass, uint32_t subpass) override;
 };

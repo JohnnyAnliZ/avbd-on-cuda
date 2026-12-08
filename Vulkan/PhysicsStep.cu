@@ -1,13 +1,33 @@
 #include <PhysicsSystem.hpp>
 
-struct AABB {
-    vec3 lo;
-    vec3 hi;
-};
+constexpr int BLOCK = 128;//threads per block
 
 
+__global__ void build_render_transforms(
+    const RigidBody* bodies,
+    const mat4* BODY_FROM_LOCALS,
+    const mat4* BODY_FROM_LOCAL_NORMALS,
+    mat4 CLIP_FROM_WORLD,
+    Transform* output,
+    uint32_t body_count
+) {
+    const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= body_count) return;
 
-void AVBD_step(RigidBody *bodies, PhysicsInput input){
+    const mat4 rotation = mat4::rotate(bodies[i].orientation);
+    const mat4 world_from_body = mat4::translate(bodies[i].position) * rotation;
+    const mat4 world_from_local = world_from_body * BODY_FROM_LOCALS[i];
+
+    output[i].WORLD_FROM_LOCAL = world_from_local;
+    output[i].CLIP_FROM_LOCAL = CLIP_FROM_WORLD * world_from_local;
+    output[i].WORLD_FROM_LOCAL_NORMAL = rotation * BODY_FROM_LOCAL_NORMALS[i];
+}
+
+
+void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, Transform *output){
+    if (bodyCount == 0) return;
+    
+
     //AABBs
     //	current poses -> object AABBs
 
@@ -28,8 +48,16 @@ void AVBD_step(RigidBody *bodies, PhysicsInput input){
 
     //AVBD update
     //	apply 
-
+    uint32_t blocks_per_grid = (bodyCount - 1) / BLOCK + 1;
+    build_render_transforms<<<blocks_per_grid, BLOCK>>>(
+        deviceBodies, 
+        device_BODY_FROM_LOCALS, 
+        device_BODY_FROM_LOCAL_NORMALS, 
+        CLIP_FROM_WORLD, 
+        output, 
+        bodyCount);
 }
+
 
 __global__ void poses_to_AABBs(RigidBody * bodies){
     

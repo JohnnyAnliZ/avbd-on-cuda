@@ -15,12 +15,14 @@ static uint32_t frag_code[] =
 #include "spv/pbr_objects.frag.inl"
 ;
 
-void PbrObjectsPipeline::create(RTG &,VkRenderPass render_pass, uint32_t subpass){
-    create_impl(rtg, render_pass, subpass, vert_code);
+void PbrObjectsPipeline::create(RTG &rtg,VkRenderPass render_pass, uint32_t subpass){
+    VkShaderModule vert_module = rtg.helpers.create_shader_module(vert_code);
+    create_impl(rtg, render_pass, subpass, vert_module);
 }
 
-void PbrPhysicsObjectPipeline::create(RTG &,VkRenderPass render_pass, uint32_t subpass){
-    create_impl(rtg, render_pass, subpass, physics_vert_code);
+void PbrPhysicsObjectPipeline::create(RTG &rtg,VkRenderPass render_pass, uint32_t subpass){
+    VkShaderModule vert_module = rtg.helpers.create_shader_module(physics_vert_code);
+    create_impl(rtg, render_pass, subpass, vert_module);
 }
 
 void PbrObjectsPipeline::create_impl(RTG &rtg, VkRenderPass render_pass, uint32_t subpass, VkShaderModule vert_module){
@@ -121,7 +123,7 @@ void PbrObjectsPipeline::create_impl(RTG &rtg, VkRenderPass render_pass, uint32_
     }
 
     //bodyIds for physics objects (to get the transform)
-    if(bodyIds_layout != VK_NULL_HANDLE){
+    {
 		std::array< VkDescriptorSetLayoutBinding, 1 > bindings{
 			VkDescriptorSetLayoutBinding{
 				.binding = 0,

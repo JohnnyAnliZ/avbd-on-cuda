@@ -276,10 +276,15 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 	}
 	//AVBD physics solver
 	{
+		//construct an input 
+		PhysicsInput physics_input{};
+		scene_system.physics_system.AVBD_step(physics_input, scene_system.CLIP_FROM_WORLD, workspace.Physics_Transforms_cuda_ptr);
 
+		cudaExternalSemaphoreSignalParams params{};
+		checkCudaErrors(cudaSignalExternalSemaphoresAsync(&workspace.Physics_ready_cuda, &params, 1, 0 ));
 	}
 
-	// upload vertices
+	// upload line vertices
 	if (!scene_system.lines_vertices.empty())
 	{
 		// allocate or reallocate line buffer as needed
@@ -507,6 +512,28 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 							 0, nullptr);
 	}
 
+	{//transfer ownership of transform buffers from cuda to vulkan (vulkan acquire -> vertex shader read) 
+		VkBufferMemoryBarrier buffer_barrier{
+			.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+			.srcAccessMask = 0,
+			.dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+			.srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
+			.dstQueueFamilyIndex = rtg.graphics_queue_family.value(),
+			.buffer = workspace.Physics_Transforms.handle,
+			.offset = 0,
+			.size = workspace.Physics_Transforms.size,
+		};
+		vkCmdPipelineBarrier(workspace.command_buffer,
+							 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+							 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+							 rtg.configuration.supports_maintenance8 ?
+							  VK_DEPENDENCY_QUEUE_FAMILY_OWNERSHIP_TRANSFER_USE_ALL_STAGES_BIT_KHR : //with this flag, the acquire uses the barrier's src stage()
+							  0,
+							 0, nullptr,
+							 1, &buffer_barrier,
+							 0, nullptr);
+	}
+
 	if(scene_system.shadows_on){ // shadow pass
 		std::array<VkClearValue, 1> clear_values{
 			VkClearValue{.depthStencil{.depth = 1.0f, .stencil = 0}},
@@ -569,9 +596,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 			}
 		}
 		vkCmdEndRenderPass(workspace.command_buffer);
-	}
-
-	
+	}	
 	
 	if(scene_system.shadows_on){
 		VkImageMemoryBarrier barrier2{
@@ -580,8 +605,6 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 			.dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
 			.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
 			.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-			.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
 			.image = workspace.Shadow_Atlas.handle,
 			.subresourceRange = {
 				VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -604,8 +627,6 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 			.dstAccessMask = VK_ACCESS_SHADER_READ_BIT,   // next usage
 			.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-			.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
 			.image = workspace.Shadow_Atlas.handle,
 			.subresourceRange = {
 				VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -825,7 +846,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 			index_offset += (uint32_t)scene_system.pbr_object_instances.size(); // update index_offset for the next batch of instances
 		}
 
-		//draw the rigid body draw_batches 
+		//draw rigid body draw_batches (consumes static draw_batches and BodyIds) 
 		for(const SceneSystem::DrawBatch &batch : scene_system.draw_batches){
 			if(batch.pipelineId == static_cast<uint32_t>(MaterialSystem::MaterialType::PBR)){
 				vkCmdBindPipeline(workspace.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pbr_physics_objects_pipeline.handle);
@@ -877,15 +898,40 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 		vkCmdEndRenderPass(workspace.command_buffer);
 	}
 
+	{//transfer rigid body transforms buffer back to cuda		
+		VkBufferMemoryBarrier buffer_barrier{
+			.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+			.srcAccessMask = VK_ACCESS_SHADER_READ_BIT,
+			.dstAccessMask = 0,
+			.srcQueueFamilyIndex = rtg.graphics_queue_family.value(),
+			.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
+			.buffer = workspace.Physics_Transforms.handle,
+			.offset = 0,
+			.size = workspace.Physics_Transforms.size,
+		};
+		vkCmdPipelineBarrier(workspace.command_buffer,
+							 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+							 VK_PIPELINE_STAGE_TRANSFER_BIT,
+							 0,
+							 0, nullptr,
+							 1, &buffer_barrier,
+							 0, nullptr);
+	}
+
 	// End Recording
 	VK(vkEndCommandBuffer(workspace.command_buffer));
 
 	{ // submit `workspace.command buffer` for the GPU to run:
-		std::array<VkSemaphore, 1> wait_semaphores{
+		std::array<VkSemaphore, 2> wait_semaphores{
 			render_params.image_available,
+			workspace.Physics_ready,
 		};
-		std::array<VkPipelineStageFlags, 1> wait_stages{
+		const auto physics_wait_stage = static_cast<VkPipelineStageFlags>(
+			rtg.configuration.supports_maintenance8 ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
+		);
+		std::array<VkPipelineStageFlags, 2> wait_stages{
 			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+			physics_wait_stage,
 		};
 		std::array<VkSemaphore, 1> signal_semaphores{
 			render_params.image_done,

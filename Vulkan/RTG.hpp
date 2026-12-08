@@ -67,6 +67,9 @@ struct RTG {
 		// `--physical-device <name>` command-line flag
 		std::string physical_device_name = "";
 
+		//check that passes if device supports maintenance8
+		bool supports_maintenance8 = false;
+
 		//requested (priority-ranked) formats for output surface: (will use first available)
 		std::vector< VkSurfaceFormatKHR > surface_formats{
 			VkSurfaceFormatKHR{ .format = VK_FORMAT_B8G8R8A8_SRGB, .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},

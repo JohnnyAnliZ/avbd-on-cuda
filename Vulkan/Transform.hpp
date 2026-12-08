@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-struct Transform {
+struct Transform {// all you need to vertex shade an object
 	mat4 CLIP_FROM_LOCAL;
 	mat4 WORLD_FROM_LOCAL;
 	mat4 WORLD_FROM_LOCAL_NORMAL;

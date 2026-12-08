@@ -62,6 +62,7 @@ const cube_objs = [
 //maek.CUDA(...) builds a cuda source file:
 const cuda_objs = [
 	maek.CUDA('PhysicsSystem.cu'),
+	maek.CUDA('PhysicsStep.cu'),
 	maek.CUDA('CUDA_init.cu'),
 ];
 
@@ -90,6 +91,7 @@ main_objs.push( maek.CPP('LinesPipeline.cpp', undefined, { depends:[...lines_sha
 //build objects shaders and pipeline:
 const objects_shaders = [
 	maek.GLSLC('objects.vert'),
+	maek.GLSLC('physics_objects.vert'),
 	maek.GLSLC('lambertian_objects.frag'),
 	maek.GLSLC('env_mirror_objects.frag'),
 	maek.GLSLC('pbr_objects.frag'),

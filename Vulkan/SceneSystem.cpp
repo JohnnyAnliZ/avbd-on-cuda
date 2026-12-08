@@ -161,7 +161,10 @@ void SceneSystem::load_scene() {
 		// 	create draw_batches and instanceBodyIds to map batch of the same mesh to bodyIds
 		std::vector<RigidBody> rigid_bodies;
 		std::vector<Transform> initial_transforms;
-		std::vector<mat4> body_from_local;
+		std::vector<mat4> body_from_locals;
+		std::vector<mat4> body_from_local_normals;
+
+		
 
 		std::map<BatchKey, std::vector<uint32_t>> groups;//groups to collect and later flatten
 		draw_batches.clear();
@@ -257,11 +260,13 @@ void SceneSystem::load_scene() {
 				});
 
 				quat q = body.orientation;
-				body_from_local.push_back(
+				body_from_locals.push_back(
 					mat4::rotate(quat{-q.x, -q.y, -q.z, q.w})
 					* mat4::translate(body.position * -1.0f)
 					* world_from_local
 				);
+
+				body_from_local_normals.push_back(mat3(body_from_locals.back()).inverse().transpose());
 
 				//put into groups for batched drawing
 				const auto* material = node->mesh->material;
@@ -321,37 +326,11 @@ void SceneSystem::load_scene() {
 			);
 		}
 
-		{//allocate descriptor set for instanceBodyIds descriptor (only one) 
-			std::array<VkDescriptorSetLayoutBinding, 1> bindings{
-				VkDescriptorSetLayoutBinding{
-					.binding = 0,
-					.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-					.descriptorCount = 1,
-					.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-				}
-			};
-
-			VkDescriptorSetLayoutCreateInfo create_info{
-				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-				.bindingCount = uint32_t(bindings.size()),
-				.pBindings = bindings.data(),
-			};
-			VK(vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &BodyIds_layout));
-			VkDescriptorSetAllocateInfo alloc_info{
-				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-				.descriptorPool = descriptor_pool,
-				.descriptorSetCount = 1,
-				.pSetLayouts = &BodyIds_layout,
-			};
-			VK(vkAllocateDescriptorSets(rtg.device, &alloc_info, &BodyIds_descriptors));
-			//NOTE: will fill in this descriptor set when buffers are ready
-		}
-
 		//buffers for bodyIds 
 		const VkDeviceSize BodyIds_bytes = instanceBodyIds.size() * sizeof(uint32_t);
 		BodyIds = rtg.helpers.create_buffer(
 			BodyIds_bytes,
-			VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
 			Helpers::Unmapped
 		);
@@ -383,11 +362,13 @@ void SceneSystem::load_scene() {
 				nullptr //pDescriptorCopies
 			);
 		}
-		rtg.helpers.transfer_to_buffer(instanceBodyIds.data(), bytes, BodyIds);
+		rtg.helpers.transfer_to_buffer(instanceBodyIds.data(), BodyIds_bytes, BodyIds);
 
 		body_count = (uint32_t)rigid_bodies.size();
-		assert(body_count == body_from_local.size());
-		physics_system.initialize(rigid_bodies.data(), body_from_local.data(), rigid_bodies.size());
+		assert(body_count == body_from_locals.size());
+		assert(body_count == body_from_local_normals.size());
+
+		physics_system.initialize(rigid_bodies.data(), body_from_locals.data(), body_from_local_normals.data(), rigid_bodies.size());
 	}
 }
 

@@ -133,7 +133,7 @@ void AVBD::init_application(){
 
 		uint32_t uniform_buffers = 2;//1 descriptor per set, two sets per workspace(Camera and Eye)
 		uint32_t per_workspace_storage_buffers = 3;//1 descriptor per set, three sets per workspace(Two types of Transform, Lights)
-		uint32 shared_storage_buffers = 1;//instanceBodyIds
+		uint32_t shared_storage_buffers = 1;//instanceBodyIds
 		std::array<VkDescriptorPoolSize, 2> pool_sizes{
 			VkDescriptorPoolSize{
 				.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
@@ -147,11 +147,29 @@ void AVBD::init_application(){
 		VkDescriptorPoolCreateInfo create_info{
 			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
 			.flags = 0,
-			.maxSets = (uniform_buffers + storage_buffers) * per_workspace + shared_storage_buffers,
+			.maxSets = (uniform_buffers + per_workspace_storage_buffers) * per_workspace + shared_storage_buffers,
 			.poolSizeCount = uint32_t(pool_sizes.size()),
 			.pPoolSizes = pool_sizes.data(),
 		};
 		VK(vkCreateDescriptorPool(rtg.device, &create_info, nullptr, &descriptor_pool));
+	}
+
+	{//allocate descriptor set for instanceBodyIds descriptor (only one) 
+		std::array<VkDescriptorSetLayoutBinding, 1> bindings{
+			VkDescriptorSetLayoutBinding{
+				.binding = 0,
+				.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				.descriptorCount = 1,
+				.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+			}
+		};
+		VkDescriptorSetAllocateInfo alloc_info{
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+			.descriptorPool = descriptor_pool,
+			.descriptorSetCount = 1,
+			.pSetLayouts = &pbr_physics_objects_pipeline.set5_BodyIds,
+		};
+		VK(vkAllocateDescriptorSets(rtg.device, &alloc_info, &scene_system.BodyIds_descriptors));
 	}
 
 

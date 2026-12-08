@@ -1,5 +1,12 @@
 #pragma once
 
+//so that this code also works for cuda
+#ifdef __CUDACC__
+#define MATH_HD __host__ __device__ 
+#else
+#define MATH_HD
+#endif
+
 // a small matrix library for 4x4 matrices and 3x3 stuff and quat
 
 #include <array>
@@ -197,13 +204,13 @@ static_assert(sizeof(vec2) == 2 * 4 );
 struct mat4 {
     std::array<float, 16> data;
 
-	mat4(std::initializer_list<float> list) {
+	MATH_HD mat4(std::initializer_list<float> list) {
 		assert(list.size() == 16);
 		std::copy(list.begin(), list.end(), data.begin());
 	}
 
 	
-    static mat4 identity() {
+    static mat4 MATH_HD identity() {
         return mat4{{
             1,0,0,0,
             0,1,0,0,
@@ -212,7 +219,7 @@ struct mat4 {
         }};
     }
 
-	mat4(){
+	MATH_HD mat4(){
 		data = {{
             1,0,0,0,
             0,1,0,0,
@@ -221,18 +228,16 @@ struct mat4 {
         }};
 	}
 
-	mat4(mat3 const &m);
+	MATH_HD mat4(mat3 const &m);
 
-    float& operator[](size_t i)       { return data[i]; }
-    float  operator[](size_t i) const { return data[i]; }
+    float& MATH_HD operator[](size_t i)       { return data[i]; }
+    float  MATH_HD operator[](size_t i) const { return data[i]; }
 
-	inline vec3 translation(){
+	inline vec3 MATH_HD translation(){
 		return vec3(data[12], data[13], data[14]);
 	}
-
-
 	
-	static inline mat4 translate(vec3 const& t) {
+	static inline mat4 MATH_HD translate(vec3 const& t) {
 		return mat4{
 			1,0,0,0,
 			0,1,0,0,
@@ -240,7 +245,7 @@ struct mat4 {
 			t.x, t.y, t.z, 1
 		};
 	}
-	static inline mat4 scale(vec3 const& s) {
+	static inline mat4 MATH_HD scale(vec3 const& s) {
 		return mat4{
 			s.x,0,  0,  0,
 			0,  s.y,0,  0,
@@ -249,7 +254,7 @@ struct mat4 {
 		};
 	}
 	
-	static inline mat4 rotate(quat const& q) {
+	static inline mat4 MATH_HD rotate(quat const& q) {
 		float x = q.x, y = q.y, z = q.z, w = q.w;
 
 		float xx = x * x;
@@ -306,7 +311,6 @@ struct mat3 {
 		assert(list.size() == 9);
 		std::copy(list.begin(), list.end(), data.begin());
 	}
-
 	
     static mat3 identity() {
         return mat3{{
@@ -316,8 +320,8 @@ struct mat3 {
         }};
     }
 	
-	float& operator[](size_t i)       { return data[i]; }
-    float  operator[](size_t i) const { return data[i]; }
+	float& MATH_HD operator[](size_t i)       { return data[i]; }
+    float  MATH_HD operator[](size_t i) const { return data[i]; }
 
 	mat3(mat4 const& m) {
 		data = {{
@@ -341,7 +345,7 @@ struct mat3 {
 static_assert(sizeof(mat3) == 9 * 4 );
 
 
-inline mat4::mat4(mat3 const &m){
+inline MATH_HD mat4::mat4(mat3 const &m){
 	data = {{
 		m.data[0], m.data[1], m.data[2], 0,
 		m.data[3], m.data[4], m.data[5], 0,
@@ -377,7 +381,7 @@ inline vec4 operator*(mat4 const &A, vec4 const &b){
 	return ret;
 }
 
-inline mat4 operator*(mat4 const &A, mat4 const &B){
+inline mat4 MATH_HD operator*(mat4 const &A, mat4 const &B){
     mat4 ret;
     //ret = A * B
     for(uint32_t r = 0; r < 4; r++){

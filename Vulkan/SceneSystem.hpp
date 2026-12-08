@@ -94,8 +94,8 @@ struct SceneSystem {
 		uint32_t instanceCount;
 	};
 
+	// information that is static as long as there's no addition/destruction of rigid bodies
 	std::vector<DrawBatch> draw_batches;
-	
 	std::vector<uint32_t> instanceBodyIds;//index into the Transform, [firstInstance, firstInstance+instanceCount) is the transforms of the batch
 
 	uint32_t body_count = 0;
@@ -103,7 +103,6 @@ struct SceneSystem {
 	float time_elapsed = 0.0f;
 
 	//GPU descriptors 
-	VkDescriptorSetLayout BodyIds_layout;
 	Helpers::AllocatedBuffer BodyIds;
 	VkDescriptorSet BodyIds_descriptors = VK_NULL_HANDLE;
 

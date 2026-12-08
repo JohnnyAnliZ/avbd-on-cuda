@@ -2,7 +2,7 @@
 #include "CudaHelpers.hpp"
 
 
-void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *body_from_locals, size_t count){
+void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LOCALS, const mat4 *BODY_FROM_LOCAL_NORMALS, size_t count){
     if (deviceBodies != nullptr) throw std::runtime_error("Physics already initialized");
     if(count == 0) return;
 
@@ -29,7 +29,7 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *body_from_lo
         checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
 
         cudaError_t result = cudaMemcpy(
-            allocation, body_from_locals, bytes, cudaMemcpyHostToDevice
+            allocation, BODY_FROM_LOCALS, bytes, cudaMemcpyHostToDevice
         );
 
         if (result != cudaSuccess) {
@@ -37,10 +37,28 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *body_from_lo
             checkCudaErrors(result);
         }
 
-        device_body_from_locals = allocation;
+        device_BODY_FROM_LOCALS = allocation;
+    }
+
+        {
+        mat4 *allocation = nullptr;
+        const size_t bytes = count * sizeof(mat4);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        cudaError_t result = cudaMemcpy(
+            allocation, BODY_FROM_LOCAL_NORMALS, bytes, cudaMemcpyHostToDevice
+        );
+
+        if (result != cudaSuccess) {
+            cudaFree(allocation);
+            checkCudaErrors(result);
+        }
+
+        device_BODY_FROM_LOCAL_NORMALS = allocation;
     }
     
     bodyCount = count;
+
 }
 
 PhysicsSystem::~PhysicsSystem(){
