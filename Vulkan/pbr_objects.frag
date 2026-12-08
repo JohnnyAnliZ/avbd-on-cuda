@@ -94,4 +94,5 @@ void main(){
     vec3 radiance =  color * pow(2.0, pc.exposure);  // common exposure model
     vec3 mapped = apply_tone_map(radiance, pc.toneMapMode);
     outColor = vec4(mapped, 1.0);
+
 }

@@ -251,7 +251,7 @@ function custom_flags_and_rules() {
 	//- - - - - - - - - - - - -
 	//custom rule that runs CUDA
 	maek.DEFAULT_OPTIONS.CUDA = [`${CUDA}/bin/nvcc` + (maek.OS === 'windows' ? '.exe' : ''), '-g', '-O3', '-std=c++20', '-arch=sm_86']
-	maek.DEFAULT_OPTIONS.CUDAFlags = ['-Xcompiler', '/MD', '-I.', '-I', `${VULKAN_SDK}/include`, '-I', '../glfw-3.4.bin.WIN64/include']
+	maek.DEFAULT_OPTIONS.CUDAFlags = ['-Xcompiler', '/MD','-Xcompiler', '/FS', '-I.', '-I', `${VULKAN_SDK}/include`, '-I', '../glfw-3.4.bin.WIN64/include']
 	
 	maek.CUDA = (cudaFile, objFileBase, localOptions = {}) => {
 		const path = require('path').posix; //NOTE: expect posix-style paths even on windows
@@ -281,7 +281,8 @@ function custom_flags_and_rules() {
 						read:[...task.depends],
 						written:[objFile]
 					};
-				}
+				},
+				maek.REBUILD_CUDA
 			);
 		};
 
@@ -660,7 +661,7 @@ function init_maek() {
 	//runs a shell command (presented as an array)
 	// 'message' will be displayed above the command
 	// 'cacheInfoFn', if provided, will be called after function is run to determine which files to hash when caching the result
-	async function run(command, message, cacheInfoFn) {
+	async function run(command, message, cacheInfoFn, force = false) {
 
 		//cache key for the command -- encoded command name:
 		const cacheKey = JSON.stringify(command);
@@ -675,7 +676,7 @@ function init_maek() {
 
 		//check for existing cache entry:
 		let extra = ''; //extra message
-		if (cacheKey in cache) {
+		if (!force && cacheKey in cache) {
 			const cached = cache[cacheKey].hashes;
 			const current = await hashFiles([exe, ...cache[cacheKey].files]);
 			if (JSON.stringify(current) === JSON.stringify(cached)) {
@@ -1025,6 +1026,8 @@ function init_maek() {
 			} else if (arg === '-q') {
 				//set quit on on first error:
 				maek.QUIT_EAGERLY = true;
+			} else if (arg === '--rebuild-cuda'){
+				maek.REBUILD_CUDA = true;
 			} else if (arg.startsWith('-')) { //unrecognized option
 				console.error(`Unrecognized option '${arg}'.`);
 				process.exit(1);

@@ -138,7 +138,6 @@ RTG::RTG(Configuration const &configuration_) : helpers(*this) {
 	//add CUDA extension
 	if(configuration.cuda){
 		instance_extensions.emplace_back(VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME);
-		instance_extensions.emplace_back(VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME);
 	}
 	if (configuration.debug) {
 		instance_extensions.emplace_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);

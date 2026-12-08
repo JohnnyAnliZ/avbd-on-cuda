@@ -202,13 +202,12 @@ static_assert(sizeof(vec2) == 2 * 4 );
 
 
 struct mat4 {
-    std::array<float, 16> data;
+    float data[16];
 
-	MATH_HD mat4(std::initializer_list<float> list) {
+	mat4(std::initializer_list<float> list) {
 		assert(list.size() == 16);
-		std::copy(list.begin(), list.end(), data.begin());
+		std::copy(list.begin(), list.end(), data);
 	}
-
 	
     static mat4 MATH_HD identity() {
         return mat4{{
@@ -219,31 +218,35 @@ struct mat4 {
         }};
     }
 
-	MATH_HD mat4(){
-		data = {{
-            1,0,0,0,
-            0,1,0,0,
-            0,0,1,0,
-            0,0,0,1
-        }};
-	}
+	MATH_HD mat4() : data{
+		1, 0, 0, 0,
+		0, 1, 0, 0,
+		0, 0, 1, 0,
+		0, 0, 0, 1
+	} {}
 
 	MATH_HD mat4(mat3 const &m);
 
-    float& MATH_HD operator[](size_t i)       { return data[i]; }
-    float  MATH_HD operator[](size_t i) const { return data[i]; }
+    MATH_HD float& operator[](size_t i)       { return data[i]; }
+    MATH_HD float  operator[](size_t i) const { return data[i]; }
 
 	inline vec3 MATH_HD translation(){
 		return vec3(data[12], data[13], data[14]);
 	}
 	
 	static inline mat4 MATH_HD translate(vec3 const& t) {
-		return mat4{
-			1,0,0,0,
-			0,1,0,0,
-			0,0,1,0,
-			t.x, t.y, t.z, 1
-		};
+		mat4 ret;
+		ret[12] = t.x;
+		ret[13] = t.y;
+		ret[14] = t.z;
+		return ret;
+
+		// return mat4{
+		// 	1,0,0,0,
+		// 	0,1,0,0,
+		// 	0,0,1,0,
+		// 	t.x, t.y, t.z, 1
+		// };
 	}
 	static inline mat4 MATH_HD scale(vec3 const& s) {
 		return mat4{
@@ -269,12 +272,25 @@ struct mat4 {
 		float wy = w * y;
 		float wz = w * z;
 
-		return mat4{
-			1 - 2*(yy + zz),  2*(xy + wz),      2*(xz - wy),      0,
-			2*(xy - wz),      1 - 2*(xx + zz),  2*(yz + wx),      0,
-			2*(xz + wy),      2*(yz - wx),      1 - 2*(xx + yy),  0,
-			0,                0,                0,                1
-		};
+		// return mat4{
+		// 	1 - 2*(yy + zz),  2*(xy + wz),      2*(xz - wy),      0,
+		// 	2*(xy - wz),      1 - 2*(xx + zz),  2*(yz + wx),      0,
+		// 	2*(xz + wy),      2*(yz - wx),      1 - 2*(xx + yy),  0,
+		// 	0,                0,                0,                1
+		// };
+		mat4 result;
+		result[0]  = 1 - 2 * (yy + zz);
+		result[1]  = 2 * (xy + wz);
+		result[2]  = 2 * (xz - wy);
+
+		result[4]  = 2 * (xy - wz);
+		result[5]  = 1 - 2 * (xx + zz);
+		result[6]  = 2 * (yz + wx);
+
+		result[8]  = 2 * (xz + wy);
+		result[9]  = 2 * (yz - wx);
+		result[10] = 1 - 2 * (xx + yy);
+		return result;
 	}
 	inline mat4 inverse_translate(vec3 const& t) {
 		return translate(vec3{ -t.x, -t.y, -t.z });
@@ -305,31 +321,36 @@ static_assert(sizeof(mat4) == 16 * 4 );
 
 
 struct mat3 {
-    std::array<float, 9> data;
+    float data[9];
 
 	mat3(std::initializer_list<float> list) {
 		assert(list.size() == 9);
-		std::copy(list.begin(), list.end(), data.begin());
+		std::copy(list.begin(), list.end(), data);
 	}
 	
-    static mat3 identity() {
+    static mat3 MATH_HD identity() {
         return mat3{{
             1,0,0,
             0,1,0,
             0,0,1,
         }};
     }
-	
-	float& MATH_HD operator[](size_t i)       { return data[i]; }
-    float  MATH_HD operator[](size_t i) const { return data[i]; }
 
-	mat3(mat4 const& m) {
-		data = {{
-			m.data[0],  m.data[1],  m.data[2],
-			m.data[4],  m.data[5],  m.data[6],
-			m.data[8],  m.data[9],  m.data[10]
-		}};
-	}
+	MATH_HD mat3() : data{
+		1, 0, 0,
+		0, 1, 0, 
+		0, 0, 1,
+	} {}
+	
+	MATH_HD float& operator[](size_t i)       { return data[i]; }
+    MATH_HD float  operator[](size_t i) const { return data[i]; }
+
+	MATH_HD mat3(mat4 const& m) : data{
+		m.data[0],  m.data[1],  m.data[2],
+		m.data[4],  m.data[5],  m.data[6],
+		m.data[8],  m.data[9],  m.data[10],
+	} {}
+
 
 	mat3 transpose() const {
 		return mat3{{
@@ -344,15 +365,13 @@ struct mat3 {
 };
 static_assert(sizeof(mat3) == 9 * 4 );
 
-
-inline MATH_HD mat4::mat4(mat3 const &m){
-	data = {{
-		m.data[0], m.data[1], m.data[2], 0,
-		m.data[3], m.data[4], m.data[5], 0,
-		m.data[6], m.data[7], m.data[8], 0,
-		0, 0, 0, 1	
-	}};
-}
+inline MATH_HD mat4::mat4(mat3 const& m)
+    : data{
+        m.data[0], m.data[1], m.data[2], 0.0f,
+        m.data[3], m.data[4], m.data[5], 0.0f,
+        m.data[6], m.data[7], m.data[8], 0.0f,
+        0.0f,      0.0f,      0.0f,      1.0f
+    } {}
 
 
 inline float dot(vec4 const &a,vec4 const &b){
