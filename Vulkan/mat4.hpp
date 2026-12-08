@@ -210,12 +210,7 @@ struct mat4 {
 	}
 	
     static mat4 MATH_HD identity() {
-        return mat4{{
-            1,0,0,0,
-            0,1,0,0,
-            0,0,1,0,
-            0,0,0,1
-        }};
+        return mat4();
     }
 
 	MATH_HD mat4() : data{
@@ -230,7 +225,7 @@ struct mat4 {
     MATH_HD float& operator[](size_t i)       { return data[i]; }
     MATH_HD float  operator[](size_t i) const { return data[i]; }
 
-	inline vec3 MATH_HD translation(){
+	inline vec3 translation(){
 		return vec3(data[12], data[13], data[14]);
 	}
 	
@@ -248,15 +243,15 @@ struct mat4 {
 		// 	t.x, t.y, t.z, 1
 		// };
 	}
-	static inline mat4 MATH_HD scale(vec3 const& s) {
-		return mat4{
-			s.x,0,  0,  0,
-			0,  s.y,0,  0,
-			0,  0,  s.z,0,
-			0,  0,  0,  1
-		};
+
+	static MATH_HD mat4 scale(const vec3& s) {
+		mat4 result;
+		result[0] = s.x;
+		result[5] = s.y;
+		result[10] = s.z;
+		return result;
 	}
-	
+		
 	static inline mat4 MATH_HD rotate(quat const& q) {
 		float x = q.x, y = q.y, z = q.z, w = q.w;
 
@@ -329,11 +324,7 @@ struct mat3 {
 	}
 	
     static mat3 MATH_HD identity() {
-        return mat3{{
-            1,0,0,
-            0,1,0,
-            0,0,1,
-        }};
+        return mat3();
     }
 
 	MATH_HD mat3() : data{

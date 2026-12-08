@@ -36,7 +36,7 @@ void SceneSystem::load_scene() {
 		scene72 = S72::load(rtg.configuration.scene_file);
 	} catch (std::exception &e) {
 		std::cerr << "Failed to load s72-format scene from '" << rtg.configuration.scene_file << "':\n" << e.what() << std::endl;
-		return;
+		throw;
 	}
 
 	{//preallocate some space on the lines buffer
