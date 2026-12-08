@@ -172,6 +172,7 @@ AVBD::~AVBD()
 	lambertian_objects_pipeline.destroy(rtg);
 	env_mirror_objects_pipeline.destroy(rtg);
 	pbr_objects_pipeline.destroy(rtg);
+	physics_shadow_2D_pipeline.destroy(rtg);
 	pbr_physics_objects_pipeline.destroy(rtg);
 	shadow_2D_pipeline.destroy(rtg);
 
