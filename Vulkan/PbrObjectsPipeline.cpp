@@ -122,8 +122,8 @@ void PbrObjectsPipeline::create_impl(RTG &rtg, VkRenderPass render_pass, uint32_
         VK(vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &set4_Shadows));
     }
 
-    //bodyIds for physics objects (to get the transform)
-    {
+    
+    {//bodyIds for physics objects (to get the transform)
 		std::array< VkDescriptorSetLayoutBinding, 1 > bindings{
 			VkDescriptorSetLayoutBinding{
 				.binding = 0,

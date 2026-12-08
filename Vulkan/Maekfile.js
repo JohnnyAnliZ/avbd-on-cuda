@@ -99,6 +99,7 @@ const objects_shaders = [
 
 const shadows2D_shaders = [
 	maek.GLSLC('shadows2D.vert'),
+	maek.GLSLC('physics_shadows2D.vert'),
 	maek.GLSLC('shadows2D.frag'),
 ];
 

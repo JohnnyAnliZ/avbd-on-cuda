@@ -19,7 +19,8 @@ struct Shadow2DPipeline{
     VkPipelineLayout layout = VK_NULL_HANDLE;
     using Vertex = PosNorTanTexVertex;
     VkPipeline handle = VK_NULL_HANDLE;
-    void create(RTG &,VkRenderPass render_pass, uint32_t subpass);
+    void create(RTG &,VkRenderPass render_pass, uint32_t subpass,
+            VkDescriptorSetLayout body_ids_layout = VK_NULL_HANDLE);
     void destroy(RTG &);
     static uint32_t find_fitting_atlas_size(uint64_t total_shadow_map_size);
     

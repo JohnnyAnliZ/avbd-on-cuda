@@ -7,6 +7,10 @@ static uint32_t vert_code[] =
 #include "spv/shadows2D.vert.inl"
 ;
 
+static uint32_t physics_vert_code[] = 
+#include "spv/physics_shadows2D.vert.inl"
+;
+
 static uint32_t frag_code[] = 
 #include "spv/shadows2D.frag.inl"
 ;
@@ -91,7 +95,7 @@ void AVBD::init_shadow_mapping(){
     }
 
 	shadow_2D_pipeline.create(rtg, shadow_pass, 0);
-	physics_shadow_2D_pipeline.create(rtg, shadow_pass, 0);
+	physics_shadow_2D_pipeline.create(rtg, shadow_pass, 0, pbr_physics_objects_pipeline.set5_BodyIds);
 
     scene_system.shadow_pipe_layout = shadow_2D_pipeline.layout;
     std::cout<<"created shadow pass pipeline"<<std::endl;
@@ -347,8 +351,10 @@ void SceneSystem::draw_all_objects(
 }
 
 
-void Shadow2DPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t subpass){
-    VkShaderModule vert_module = rtg.helpers.create_shader_module(vert_code);
+void Shadow2DPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t subpass, VkDescriptorSetLayout BodyIds_layout){
+    VkShaderModule vert_module = BodyIds_layout != VK_NULL_HANDLE
+    ? rtg.helpers.create_shader_module(physics_vert_code)
+    : rtg.helpers.create_shader_module(vert_code);
     VkShaderModule frag_module = rtg.helpers.create_shader_module(frag_code);
 
     {//the set0_Transform layout holds an array of Transform structures in a storage buffer used in the vertex shader:
@@ -369,27 +375,6 @@ void Shadow2DPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t subpa
         VK(vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &set0_Transforms));
     }
 
-    {//the set1_BodyIds layout holds an array of bodyIds for physics objects (to get the transform)
-		std::array< VkDescriptorSetLayoutBinding, 1 > bindings{
-			VkDescriptorSetLayoutBinding{
-				.binding = 0,
-				.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-				.descriptorCount = 1,
-				.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-			},
-		};
-		
-		VkDescriptorSetLayoutCreateInfo create_info{
-			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-			.bindingCount = uint32_t(bindings.size()),
-			.pBindings = bindings.data(),
-		};
-
-		VK( vkCreateDescriptorSetLayout(rtg.device, &create_info, nullptr, &set1_BodyIds) );    
-    }
-    
-
-
     {//create pipeline layout
         VkPushConstantRange range{
             .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
@@ -399,12 +384,12 @@ void Shadow2DPipeline::create(RTG &rtg, VkRenderPass render_pass, uint32_t subpa
 
         std::array< VkDescriptorSetLayout, 2 > layouts{
 			set0_Transforms,
-            set1_BodyIds,
+            BodyIds_layout,
 		};
 
         VkPipelineLayoutCreateInfo create_info{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-            .setLayoutCount = uint32_t(layouts.size()),
+            .setLayoutCount = BodyIds_layout != VK_NULL_HANDLE ? 2u : 1u,
             .pSetLayouts = layouts.data(),
             .pushConstantRangeCount = 1,
             .pPushConstantRanges = &range,
