@@ -6,7 +6,7 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
     if (deviceBodies != nullptr) throw std::runtime_error("Physics already initialized");
     if(count == 0) return;
 
-    {
+    {//deviceBodies
         RigidBody *allocation = nullptr;
         const size_t bytes = count * sizeof(RigidBody);
         checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
@@ -23,7 +23,41 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
         deviceBodies = allocation;
     }
 
-    {
+    {//deviceAABBs
+        AABB *allocation = nullptr;
+        const size_t bytes = count * sizeof(AABB);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        cudaError_t result = cudaMemcpy(
+            allocation, bodies, bytes, cudaMemcpyHostToDevice
+        );
+
+        if (result != cudaSuccess) {
+            cudaFree(allocation);
+            checkCudaErrors(result);
+        }
+
+        deviceAABBs = allocation;
+    }
+
+    {//deviceMortonKeys
+        uint64_t *allocation = nullptr;
+        const size_t bytes = count * sizeof(uint64_t);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        cudaError_t result = cudaMemcpy(
+            allocation, bodies, bytes, cudaMemcpyHostToDevice
+        );
+
+        if (result != cudaSuccess) {
+            cudaFree(allocation);
+            checkCudaErrors(result);
+        }
+
+        deviceMortonKeys = allocation;
+    }
+
+    {//device_BODY_FROM_LOCALS
         mat4 *allocation = nullptr;
         const size_t bytes = count * sizeof(mat4);
         checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
@@ -40,7 +74,7 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
         device_BODY_FROM_LOCALS = allocation;
     }
 
-        {
+    {//device_BODY_FROM_LOCAL_NORMALS
         mat4 *allocation = nullptr;
         const size_t bytes = count * sizeof(mat4);
         checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));

@@ -36,6 +36,8 @@ public:
 private:
 	//buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for physics calculations
     RigidBody* deviceBodies = nullptr;
+    AABB* deviceAABBs = nullptr;            // N entries, indexed by body ID
+    uint64_t* deviceMortonKeys = nullptr;   // N entries, sorted in place if supported
     mat4* device_BODY_FROM_LOCALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
     mat4* device_BODY_FROM_LOCAL_NORMALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
 

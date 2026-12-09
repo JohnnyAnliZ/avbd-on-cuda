@@ -92,7 +92,7 @@ struct vec3{
 		float data[3] = {};
 	};
 
-	vec3(float _x, float _y, float _z){
+	MATH_HD vec3(float _x, float _y, float _z){
 		x = _x;
 		y = _y;
 		z = _z;
@@ -113,19 +113,19 @@ struct vec3{
 		z = f_ptr[2];
 
 	}
-	vec3& operator+=(const vec3 &other){
+	MATH_HD vec3& operator+=(const vec3 &other){
 		x += other.x;
 		y += other.y;
 		z += other.z;
 		return *this;
 	}
-	vec3& operator-=(const vec3 &other) {
+	MATH_HD vec3& operator-=(const vec3 &other) {
         x -= other.x;
         y -= other.y;
         z -= other.z;
         return *this;
     }
-    vec3& operator*=(float scalar) {
+    MATH_HD vec3& operator*=(float scalar) {
         x *= scalar;
         y *= scalar;
         z *= scalar;
@@ -455,22 +455,22 @@ inline quat quaternion_from_axes(vec3 x, vec3 y, vec3 z) {
 inline float dot(vec3 const &a,vec3 const &b){
     return a.x*b.x + a.y*b.y + a.z*b.z;
 }
-inline vec3 cross(vec3 const &a, vec3 const &b){
+inline MATH_HD vec3 cross(vec3 const &a, vec3 const &b){
 	return vec3{a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
 }
-inline vec3 operator-(vec3 const &a, vec3 const & b){
+inline MATH_HD vec3 operator-(vec3 const &a, vec3 const & b){
 	return vec3{a.x-b.x, a.y-b.y, a.z-b.z};
 }
-inline vec3 operator+(vec3 const &a, vec3 const & b){
+inline MATH_HD vec3 operator+(vec3 const &a, vec3 const & b){
 	return vec3{a.x+b.x, a.y+b.y, a.z+b.z};
 }
-inline vec3 operator*(vec3 const &a, float const &c){
+inline MATH_HD vec3 operator*(vec3 const &a, float const &c){
 	return vec3{a.x*c, a.y*c, a.z*c};
 }
-inline vec3 operator*(float const &c, vec3 const &a){
+inline MATH_HD vec3 operator*(float const &c, vec3 const &a){
 	return vec3{a.x*c, a.y*c, a.z*c};
 }
-inline vec3 operator/(vec3 const &a, float const &c){
+inline MATH_HD vec3 operator/(vec3 const &a, float const &c){
 	return vec3{a.x/c, a.y/c, a.z/c};
 }
 inline float length(vec3 const &a){
