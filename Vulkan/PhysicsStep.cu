@@ -187,7 +187,7 @@ __device__ void traverseIterative(
             const uint32_t otherBody =
                 static_cast<uint32_t>(sortedKeys[otherLeaf]);
 
-            const auto slot = atomicAdd((unsigned long long)pairCount, 1ULL);
+            const auto slot = atomicAdd(static_cast<unsigned long long *>(pairCount), 1ULL);
             if (slot < pairCapacity) {
                 pairs[slot] = {queryBody, otherBody};
             }
@@ -393,12 +393,13 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, T
     checkCudaErrors(cudaMemsetAsync(deviceCollisionCount_ptr, 0, sizeof(uint64_t)));
 
     findPotentialCollisions<<<blocks_per_grid, BLOCK>>>( 
-        cp_list, deviceCollisionCount_ptr, maxCollisionCount, nodes, deviceSortedKeys, n);
+        cp_list, deviceCollisionCount_ptr, maxCollisionCount, nodes, deviceSortedMortonKeys, n);
     checkCudaErrors(cudaGetLastError());
 
     //Narrow-phase
     //  SAT results are aligned with collision pairs
-    if (*deviceCollisionCount_ptr > 0) {
+    const uint64_t pairCount = *deviceCollisionCount_ptr;
+    if (pairCount > 0) {
         const auto pairBlocks = static_cast<unsigned int>((pairCount - 1) / BLOCK + 1);
 
         narrow_phase<<<pairBlocks, BLOCK>>>(

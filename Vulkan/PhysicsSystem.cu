@@ -1,6 +1,6 @@
 #include "PhysicsSystem.hpp"
 #include "CudaHelpers.hpp"
-
+#include <cub/device/device_radix_sort.cuh>
 
 uint32_t cp_list_size_heuristic(uint32_t bodies){
     if(bodies < 65){
@@ -59,7 +59,7 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
 
     {//ask for how many bytes of temporary GPU memory is needed for CUB to radix sort the morton codes
         //this function populates sortTempBytes (it's passed in as non-const reference)
-        checkCudaErrors(cub::DeviceRadixSort::SortKeys(nullptr, sortTempBytes, deviceMortonKeys, deviceSortedKeys, count));
+        checkCudaErrors(cub::DeviceRadixSort::SortKeys(nullptr, sortTempBytes, deviceMortonKeys, deviceSortedMortonKeys, count));
         checkCudaErrors(cudaMalloc(&deviceSortTemp, sortTempBytes));
     }
 
@@ -98,7 +98,7 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
     }
 
     {//deviceSATResults
-        uint64_t *allocation = nullptr;
+        SATResult *allocation = nullptr;
         const size_t bytes = maxCollisionCount * sizeof(SATResult);
         checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
 
