@@ -294,11 +294,33 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 	if(render_physics){
 		//construct an input 
 		PhysicsInput physics_input{};
+		using Clock = std::chrono::steady_clock;
+		PhysicsStepTimings timings;
+		const auto start = render_params.physics_ms ? Clock::now() : Clock::time_point{};
 		scene_system.physics_system.AVBD_step(
 			physics_input, 
 			scene_system.CLIP_FROM_WORLD, 
 			workspace.Physics_Transforms_cuda_ptr, 
-			1.0f / 60.0f);
+			1.0f / 60.0f,
+			render_params.physics_ms ? &timings : nullptr);
+		if (render_params.physics_ms) {
+			*render_params.physics_ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+			physics_timing_total.broad_phase_ms += timings.broad_phase_ms;
+			physics_timing_total.contacts_and_download_ms += timings.contacts_and_download_ms;
+			physics_timing_total.schedule_ms += timings.schedule_ms;
+			physics_timing_total.coloring_ms += timings.coloring_ms;
+			physics_timing_total.schedule_upload_ms += timings.schedule_upload_ms;
+			if (++physics_timing_steps == 60) {
+				std::cout << "Physics average (ms over " << physics_timing_steps << " steps): prediction_and_broad_phase="
+					<< physics_timing_total.broad_phase_ms / physics_timing_steps
+					<< " contacts_and_download=" << physics_timing_total.contacts_and_download_ms / physics_timing_steps
+					<< " schedule=" << physics_timing_total.schedule_ms / physics_timing_steps
+					<< " cpu_coloring_within_schedule=" << physics_timing_total.coloring_ms / physics_timing_steps
+					<< " schedule_upload_calls=" << physics_timing_total.schedule_upload_ms / physics_timing_steps << std::endl;
+				physics_timing_total = {};
+				physics_timing_steps = 0;
+			}
+		}
 
 		cudaExternalSemaphoreSignalParams params{};
 		checkCudaErrors(cudaSignalExternalSemaphoresAsync(&workspace.Physics_ready_cuda, &params, 1, 0 ));
@@ -973,17 +995,16 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 void AVBD::update(float dt)
 {
 
-	// Add at the very beginning of the function
-	static auto start_time = std::chrono::high_resolution_clock::now();
-	static auto last_update_time = std::chrono::high_resolution_clock::now();
-	auto current_time = std::chrono::high_resolution_clock::now();
-	auto actual_dt = std::chrono::duration<float>(current_time - last_update_time).count();
-	if (rtg.configuration.headless)
+	if (rtg.configuration.headless && !rtg.configuration.profile_frame)
 	{
+		static const auto start_time = std::chrono::high_resolution_clock::now();
+		static auto last_update_time = start_time;
+		const auto current_time = std::chrono::high_resolution_clock::now();
+		const auto actual_dt = std::chrono::duration<float>(current_time - last_update_time).count();
 		std::cout << "Actual time between updates: " << actual_dt << " seconds (dt parameter: " << dt << ") ";
 		std::cout << "Current time: " << std::chrono::duration<float>(current_time - start_time).count() << " seconds " << std::endl;
+		last_update_time = current_time;
 	}
-	last_update_time = current_time;
 
 	time = std::fmod(time + dt, 5.0f);
 

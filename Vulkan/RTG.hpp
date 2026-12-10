@@ -88,6 +88,7 @@ struct RTG {
 
 		//run without a window, read events from stdin:
 		bool headless = false;
+		bool profile_frame = false;
 
 		//scene file to load from 
 		std::string scene_file =  "";
@@ -237,6 +238,7 @@ struct RTG {
 		VkSemaphore image_available = VK_NULL_HANDLE; //nothing should use the swapchain image until this is signal'd
 		VkSemaphore image_done = VK_NULL_HANDLE; //this should be signal'd when the image is done being written to
 		VkFence workspace_available = VK_NULL_HANDLE; //this should be signal'd when *all* work is done for the frame
+		double* physics_ms = nullptr;
 	};
 
 };

@@ -56,6 +56,8 @@ void RTG::Configuration::parse(int argc, char **argv) {
 			surface_extent.height = conv("height");
 		} else if (arg == "--headless") {
 			headless = true;
+		} else if (arg == "--profile-frame") {
+			profile_frame = true;
 		} else if (arg == "--nocull"){
 			cull = false;
 		}else if(arg == "--scene"){
@@ -90,6 +92,7 @@ void RTG::Configuration::usage(std::function< void(const char *, const char *) >
 	callback("--physical-device <name>", "Run on the named physical device (guesses, otherwise).");
 	callback("--drawing-size <w> <h>", "Set the size of the surface to draw to.");
 	callback("--headless", "Don't create a window; read events from stdin.");
+	callback("--profile-frame", "Report average frame and physics timings every 60 frames.");
 	callback("--nocull", "Disable culling, could be good for shadow stuff, eg. shadows from objects outside the frustum");
 }
 
@@ -925,9 +928,20 @@ void RTG::run(Application &application) {
 
 	uint32_t headless_next_image = 0;
 	//set up time handling
-	std::chrono::high_resolution_clock::time_point before = std::chrono::high_resolution_clock::now();
+	using Clock = std::chrono::steady_clock;
+	using Milliseconds = std::chrono::duration<double, std::milli>;
+	auto before = Clock::now();
+	const bool profile = configuration.profile_frame;
+	uint32_t profile_frames = 0;
+	double frame_total = 0.0;
+	double physics_total = 0.0;
+	double fence_total = 0.0;
+	double acquire_total = 0.0;
+	constexpr uint32_t report_interval = 60;
 
 	while (configuration.headless || !glfwWindowShouldClose(window)) {
+		const auto frame_start = profile ? Clock::now() : Clock::time_point{};
+		double physics_ms = 0.0;
 		float headless_dt = 0.0f;
 		std::string headless_save = "";
 
@@ -978,7 +992,7 @@ void RTG::run(Application &application) {
 
 
 		//elapsed time handling:
-		std::chrono::high_resolution_clock::time_point after = std::chrono::high_resolution_clock::now();
+		const auto after = Clock::now();
 		float dt = float(std::chrono::duration< double >(after - before).count());
 		before = after;
 
@@ -998,7 +1012,9 @@ void RTG::run(Application &application) {
 			next_workspace = (next_workspace + 1) % workspaces.size();
 
 			//wait until the workspace is not being used:
+			const auto fence_start = profile ? Clock::now() : Clock::time_point{};
 			VK( vkWaitForFences(device, 1, &workspaces[workspace_index].workspace_available, VK_TRUE, UINT64_MAX) );
+			if (profile) fence_total += Milliseconds(Clock::now() - fence_start).count();
 
 			//mark the workspace as in use:
 			VK( vkResetFences(device, 1, &workspaces[workspace_index].workspace_available) );
@@ -1016,7 +1032,9 @@ void RTG::run(Application &application) {
 			headless_next_image = (headless_next_image + 1) % uint32_t(headless_swapchain.size());
 
 			//wait for image to be done copying to buffer
+			const auto acquire_start = profile ? Clock::now() : Clock::time_point{};
 			VK( vkWaitForFences(device, 1, &headless_swapchain[image_index].image_presented, VK_TRUE, UINT64_MAX) );
+			if (profile) acquire_total += Milliseconds(Clock::now() - acquire_start).count();
 			//save buffer, if needed:
 			if (headless_swapchain[image_index].save_to != "") {
 				headless_swapchain[image_index].save();
@@ -1040,8 +1058,10 @@ void RTG::run(Application &application) {
 		} else {
 			retry:
 			//Ask the swapchain for the next image index -- note careful return handling:
-			if (VkResult result = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, workspaces[workspace_index].image_available, VK_NULL_HANDLE, &image_index);
-				result == VK_ERROR_OUT_OF_DATE_KHR) {
+			const auto acquire_start = profile ? Clock::now() : Clock::time_point{};
+			const VkResult result = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, workspaces[workspace_index].image_available, VK_NULL_HANDLE, &image_index);
+			if (profile) acquire_total += Milliseconds(Clock::now() - acquire_start).count();
+			if (result == VK_ERROR_OUT_OF_DATE_KHR) {
 				//if the swapchain is out-of-date, recreate it and run the loop again:
 				std::cerr << "Recreating swapchain because vkAcquireNextImageKHR returned " << string_VkResult(result) << "." << std::endl;
 				
@@ -1066,6 +1086,7 @@ void RTG::run(Application &application) {
 			.image_available = workspaces[workspace_index].image_available,
 			.image_done = swapchain_image_dones[image_index],//this is signaled when GPU finishes the commands submitted for the frame
 			.workspace_available = workspaces[workspace_index].workspace_available,
+			.physics_ms = profile ? &physics_ms : nullptr,
 		});
 
 		
@@ -1105,6 +1126,19 @@ void RTG::run(Application &application) {
 				on_swapchain();
 			} else if (result != VK_SUCCESS) {
 				throw std::runtime_error("failed to queue presentation of image (" + std::string(string_VkResult(result)) + ")!");
+			}
+		}
+		if (profile) {
+			frame_total += Milliseconds(Clock::now() - frame_start).count();
+			physics_total += physics_ms;
+			if (++profile_frames == report_interval) {
+				std::cout << "Frame average (ms over " << report_interval << " frames): total="
+					<< frame_total / report_interval << " physics=" << physics_total / report_interval
+					<< " workspace_fence=" << fence_total / report_interval
+					<< (configuration.headless ? " headless_image_fence=" : " acquire_image=")
+					<< acquire_total / report_interval << std::endl;
+				profile_frames = 0;
+				frame_total = physics_total = fence_total = acquire_total = 0.0;
 			}
 		}
 	}

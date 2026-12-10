@@ -95,4 +95,8 @@ struct AVBD : RTG::Application {
 
 	//--------------------------------------------------------------------
 	virtual void render(RTG &, RTG::RenderParams const &) override;
+
+private:
+	PhysicsStepTimings physics_timing_total;
+	uint32_t physics_timing_steps = 0;
 };

@@ -22,6 +22,14 @@ struct PhysicsInput {
     vec3 impulse = vec3(0.0f, 0.0f, 0.0f);
 };
 
+struct PhysicsStepTimings {
+    double broad_phase_ms = 0.0;
+    double contacts_and_download_ms = 0.0;
+    double schedule_ms = 0.0;
+    double coloring_ms = 0.0;
+    double schedule_upload_ms = 0.0;
+};
+
 struct BVHNode {
     AABB bounds;
     int left;
@@ -90,7 +98,8 @@ public:
                     bool dynamic = true, const AABB* mortonBounds = nullptr);
 
     void AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
-               Transform* output, float dt = 1.0f / 60.0f);
+               Transform* output, float dt = 1.0f / 60.0f,
+               PhysicsStepTimings* timings = nullptr);
 
 private:
     RigidBody* deviceBodies = nullptr;      //buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for physics calculations

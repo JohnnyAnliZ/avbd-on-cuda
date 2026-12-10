@@ -1,6 +1,7 @@
 #include <PhysicsSystem.hpp>
 #include <CudaHelpers.hpp>
 #include <algorithm>
+#include <chrono>
 #include <numeric>
 #include <stdexcept>
 #include <vector>
@@ -817,9 +818,12 @@ struct Schedule {
     std::vector<uint32_t> color_offsets;
 };
 
+using ProfileClock = std::chrono::steady_clock;
+using Milliseconds = std::chrono::duration<double, std::milli>;
+
 Schedule build_schedule(
     uint32_t body_count, const std::vector<CollisionPair>& pairs,
-    const std::vector<uint8_t>& masks
+    const std::vector<uint8_t>& masks, PhysicsStepTimings* timings
 ) {
     Schedule result;
     result.offsets.resize(size_t(body_count) + 1);
@@ -838,6 +842,7 @@ Schedule build_schedule(
 
     // Greedy coloring in body-ID order. Static neighbors affect the solve
     // via the incident lists and impose no coloring dependency.
+    const auto coloring_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
     constexpr uint32_t unassigned = UINT32_MAX;
     std::vector<uint32_t> colors(body_count, unassigned);
     std::vector<uint32_t> last_used(body_count, unassigned);
@@ -855,6 +860,7 @@ Schedule build_schedule(
         colors[body] = color;
         color_count = std::max(color_count, color + 1);
     }
+    if (timings) timings->coloring_ms = Milliseconds(ProfileClock::now() - coloring_start).count();
 
     result.color_offsets.resize(size_t(color_count) + 1);
     for (uint32_t color : colors) ++result.color_offsets[color + 1];
@@ -870,12 +876,17 @@ Schedule build_schedule(
 
 } // namespace avbd_step
 
-void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, Transform *output, float dt){
+void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
+                             Transform* output, float dt, PhysicsStepTimings* timings) {
+    using avbd_step::ProfileClock;
+    using avbd_step::Milliseconds;
+    if (timings) *timings = {};
     if (bodyCount == 0) return;
     if (!(dt > 0.0f) || !std::isfinite(dt)) {
         throw std::invalid_argument("Physics timestep must be positive and finite");
     }
     const int n = static_cast<int>(bodyCount);
+    const auto broad_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
 
     uint32_t blocks_per_grid = (n - 1) / BLOCK + 1;
 
@@ -936,6 +947,8 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, T
     if (pairCount > maxCollisionCount) {
         throw std::runtime_error("Broad-phase collision pair buffer overflow");
     }
+    const auto phase_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
+    if (timings) timings->broad_phase_ms = Milliseconds(phase_start - broad_start).count();
     if (pairCount > 0) {
         const auto pairBlocks = static_cast<unsigned int>((pairCount - 1) / BLOCK + 1);
 
@@ -956,8 +969,11 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, T
         checkCudaErrors(cudaMemcpy(host_masks.data(), deviceContactMasks,
             host_masks.size() * sizeof(uint8_t), cudaMemcpyDeviceToHost));
 
-        const auto schedule =
-            avbd_step::build_schedule(uint32_t(n), host_pairs, host_masks);
+        const auto schedule_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
+        if (timings) timings->contacts_and_download_ms = Milliseconds(schedule_start - phase_start).count();
+        const auto schedule = avbd_step::build_schedule(uint32_t(n), host_pairs, host_masks, timings);
+        const auto upload_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
+        if (timings) timings->schedule_ms = Milliseconds(upload_start - schedule_start).count();
         if (!schedule.incident.empty()) {
             checkCudaErrors(cudaMemcpy(deviceContactOffsets, schedule.offsets.data(),
                 schedule.offsets.size() * sizeof(uint64_t), cudaMemcpyHostToDevice));
@@ -965,6 +981,7 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, T
                 schedule.incident.size() * sizeof(uint64_t), cudaMemcpyHostToDevice));
             checkCudaErrors(cudaMemcpy(deviceColorBodies, schedule.bodies.data(),
                 schedule.bodies.size() * sizeof(uint32_t), cudaMemcpyHostToDevice));
+            if (timings) timings->schedule_upload_ms = Milliseconds(ProfileClock::now() - upload_start).count();
 
             constexpr int iterations = 12;
             for (int iteration = 0; iteration < iterations; ++iteration) {
