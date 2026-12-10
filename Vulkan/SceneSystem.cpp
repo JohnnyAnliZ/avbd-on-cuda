@@ -250,11 +250,6 @@ void SceneSystem::load_scene() {
 					};
 				}
 
-				std::cerr << node->name
-					<< " centerZ=" << body.position.z
-					<< " halfZ=" << body.halfExtents.z
-					<< " invMass=" << body.inverseMass << '\n';
-
 				uint32_t body_id = uint32_t(rigid_bodies.size());
 				rigid_bodies.push_back(body);
 
