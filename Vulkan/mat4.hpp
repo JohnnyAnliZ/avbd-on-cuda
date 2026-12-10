@@ -28,7 +28,7 @@ struct quat {
     };
 
     quat() : x(0), y(0), z(0), w(1) {}
-    quat(float _x, float _y, float _z, float _w)
+    MATH_HD quat(float _x, float _y, float _z, float _w)
         : x(_x), y(_y), z(_z), w(_w) {}
 
 	quat(float const* ptr)
@@ -51,35 +51,25 @@ struct quat {
 };
 
 
-inline float dot(quat const& a, quat const& b) {
+inline MATH_HD float dot(quat const& a, quat const& b) {
     return a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w;
 }
 
-inline quat operator+(quat const& a, quat const& b) {
+inline MATH_HD quat operator+(quat const& a, quat const& b) {
     return quat{a.x+b.x, a.y+b.y, a.z+b.z, a.w+b.w};
 }
 
-inline quat operator-(quat const& a, quat const& b) {
+inline MATH_HD quat operator-(quat const& a, quat const& b) {
     return quat{a.x-b.x, a.y-b.y, a.z-b.z, a.w-b.w};
 }
 
-inline quat operator*(quat const& q, float s) {
+inline MATH_HD quat operator*(quat const& q, float s) {
     return quat{q.x*s, q.y*s, q.z*s, q.w*s};
 }
 
-inline quat operator*(float s, quat const& q) {
+inline MATH_HD quat operator*(float s, quat const& q) {
     return q * s;
 }
-
-inline float length(quat const& q) {
-    return std::sqrt(dot(q,q));
-}
-
-inline quat normalized(quat const& q) {
-    return q * (1.0f / length(q));
-}
-
-
 
 
 struct vec3{
@@ -97,17 +87,17 @@ struct vec3{
 		y = _y;
 		z = _z;
 	};
-	vec3(){
+	MATH_HD vec3(){
 		x = 0;
 		y = 0;
 		z = 0;
 	}
-	vec3(float init){
+	MATH_HD vec3(float init){
 		x= init;
 		y= init;
 		z= init;
 	}
-	vec3(float const *f_ptr){
+	MATH_HD vec3(float const *f_ptr){
 		x = f_ptr[0];
 		y = f_ptr[1];
 		z = f_ptr[2];
@@ -405,54 +395,11 @@ inline mat4 MATH_HD operator*(mat4 const &A, mat4 const &B){
 	return ret;
 }
 
-//-------quaternion stuff---------
-inline quat quaternion_from_axes(vec3 x, vec3 y, vec3 z) {
-    // x, y, z are columns of an orthonormal rotation matrix.
-    quat q;
-    float trace = x.x + y.y + z.z;
 
-    if (trace > 0.0f) {
-        float s = 2.0f * std::sqrt(trace + 1.0f);
-        q = quat{
-            (y.z - z.y) / s,
-            (z.x - x.z) / s,
-            (x.y - y.x) / s,
-            0.25f * s
-        };
-    } else if (x.x > y.y && x.x > z.z) {
-        float s = 2.0f * std::sqrt(1.0f + x.x - y.y - z.z);
-        q = quat{
-            0.25f * s,
-            (y.x + x.y) / s,
-            (z.x + x.z) / s,
-            (y.z - z.y) / s
-        };
-    } else if (y.y > z.z) {
-        float s = 2.0f * std::sqrt(1.0f + y.y - x.x - z.z);
-        q = quat{
-            (y.x + x.y) / s,
-            0.25f * s,
-            (z.y + y.z) / s,
-            (z.x - x.z) / s
-        };
-    } else {
-        float s = 2.0f * std::sqrt(1.0f + z.z - x.x - y.y);
-        q = quat{
-            (z.x + x.z) / s,
-            (z.y + y.z) / s,
-            0.25f * s,
-            (x.y - y.x) / s
-        };
-    }
-
-    q.normalize();
-    return q;
-}
-//-------end quaternion stuff---------
 
 
 //-------vec3 stuff-----
-inline float dot(vec3 const &a,vec3 const &b){
+inline MATH_HD float dot(vec3 const &a,vec3 const &b){
     return a.x*b.x + a.y*b.y + a.z*b.z;
 }
 inline MATH_HD vec3 cross(vec3 const &a, vec3 const &b){
@@ -522,7 +469,77 @@ inline mat4 perspective(float vfov, float aspect, float near, float far) {
 	};
 }
 
+//-------quaternion stuff---------
+inline quat quaternion_from_axes(vec3 x, vec3 y, vec3 z) {
+    // x, y, z are columns of an orthonormal rotation matrix.
+    quat q;
+    float trace = x.x + y.y + z.z;
 
+    if (trace > 0.0f) {
+        float s = 2.0f * std::sqrt(trace + 1.0f);
+        q = quat{
+            (y.z - z.y) / s,
+            (z.x - x.z) / s,
+            (x.y - y.x) / s,
+            0.25f * s
+        };
+    } else if (x.x > y.y && x.x > z.z) {
+        float s = 2.0f * std::sqrt(1.0f + x.x - y.y - z.z);
+        q = quat{
+            0.25f * s,
+            (y.x + x.y) / s,
+            (z.x + x.z) / s,
+            (y.z - z.y) / s
+        };
+    } else if (y.y > z.z) {
+        float s = 2.0f * std::sqrt(1.0f + y.y - x.x - z.z);
+        q = quat{
+            (y.x + x.y) / s,
+            0.25f * s,
+            (z.y + y.z) / s,
+            (z.x - x.z) / s
+        };
+    } else {
+        float s = 2.0f * std::sqrt(1.0f + z.z - x.x - y.y);
+        q = quat{
+            (z.x + x.z) / s,
+            (z.y + y.z) / s,
+            0.25f * s,
+            (x.y - y.x) / s
+        };
+    }
+
+    q.normalize();
+    return q;
+}
+
+inline MATH_HD quat operator*(const quat& a, const quat& b) {
+    const vec3 av{a.x, a.y, a.z};
+    const vec3 bv{b.x, b.y, b.z};
+    const vec3 v = a.w * bv + b.w * av + cross(av, bv);
+    return quat{v.x, v.y, v.z, a.w * b.w - dot(av, bv)};
+}
+
+inline MATH_HD float length(quat const& q) {
+    return std::sqrt(dot(q,q));
+}
+
+inline MATH_HD quat normalized(quat const& q) {
+    return q * (1.0f / length(q));
+}
+
+inline MATH_HD quat conjugate(const quat& q) {
+    return quat{-q.x, -q.y, -q.z, q.w};
+}
+
+//applies the rotation quaternion q to the vector v and returns the rotated vector
+inline MATH_HD vec3 rotate(const quat& q, const vec3& v) {
+    const vec3 axis{q.x, q.y, q.z};
+    const vec3 t = 2.0f * cross(axis, v);
+    return v + q.w * t + cross(axis, t);
+}
+
+//-------end quaternion stuff---------
 //look at matrix:
 // makes a camera-space-from-world matrix for a camera at eye looking toward
 // target with up-vector pointing (as-close-as-possible) along up.

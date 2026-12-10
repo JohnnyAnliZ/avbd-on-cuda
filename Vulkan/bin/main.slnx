@@ -1,0 +1,21 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Release" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="main.exe">
+    <Properties Name="DebuggerProjectSystem">
+      <Property Name="Arguments" Value="--debug --scene .\scenes\exported\one_body.s72" />
+      <Property Name="AttachLaunchAction" Value="No" />
+      <Property Name="Environment" Value="Default" />
+      <Property Name="Executable" Value="C:\Users\zal17\OneDrive\桌面\15418\AVBD_Project\Vulkan\bin\main.exe" />
+      <Property Name="IORedirection" Value="Auto" />
+      <Property Name="LaunchingEngine" Value="00000000-0000-0000-0000-000000000000" />
+      <Property Name="LaunchSQLEngine" Value="No" />
+      <Property Name="PortSupplier" Value="00000000-0000-0000-0000-000000000000" />
+      <Property Name="RemoteMachine" Value="DESKTOP-074IDIJ" />
+      <Property Name="StartingDirectory" Value="C:\Users\zal17\OneDrive\桌面\15418\AVBD_Project\Vulkan" />
+      <Property Name="UseLegacyDebugEngines" Value="No" />
+    </Properties>
+  </Project>
+</Solution>

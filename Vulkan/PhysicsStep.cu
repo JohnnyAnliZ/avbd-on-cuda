@@ -1,5 +1,9 @@
 #include <PhysicsSystem.hpp>
 #include <CudaHelpers.hpp>
+#include <algorithm>
+#include <numeric>
+#include <stdexcept>
+#include <vector>
 #include <cuda/atomic>
 #include <cub/device/device_radix_sort.cuh>
 
@@ -187,7 +191,8 @@ __device__ void traverseIterative(
             const uint32_t otherBody =
                 static_cast<uint32_t>(sortedKeys[otherLeaf]);
 
-            const auto slot = atomicAdd(static_cast<unsigned long long *>(pairCount), 1ULL);
+            cuda::atomic_ref<uint64_t, cuda::thread_scope_device> counter(*pairCount);
+            const uint64_t slot = counter.fetch_add(1, cuda::std::memory_order_relaxed);
             if (slot < pairCapacity) {
                 pairs[slot] = {queryBody, otherBody};
             }
@@ -213,18 +218,6 @@ __global__ void findPotentialCollisions(
                       nodes, sortedKeys, idx, n - 1);
 }
 
-static __device__ float sat_dot(const vec3& a, const vec3& b) {
-    return a.x*b.x + a.y*b.y + a.z*b.z;
-}
-
-static __device__ vec3 sat_cross(const vec3& a, const vec3& b) {
-    return vec3{
-        a.y*b.z - a.z*b.y,
-        a.z*b.x - a.x*b.z,
-        a.x*b.y - a.y*b.x,
-    };
-}
-
 static __device__ SATBox sat_box(const RigidBody& body) {
     const mat4 r = mat4::rotate(body.orientation);
 
@@ -239,9 +232,9 @@ static __device__ SATBox sat_box(const RigidBody& body) {
 }
 
 static __device__ float projected_radius(const SATBox& box, const vec3& axis) {
-    return box.half[0] * fabsf(sat_dot(box.axes[0], axis))
-         + box.half[1] * fabsf(sat_dot(box.axes[1], axis))
-         + box.half[2] * fabsf(sat_dot(box.axes[2], axis));
+    return box.half[0] * fabsf(dot(box.axes[0], axis))
+         + box.half[1] * fabsf(dot(box.axes[1], axis))
+         + box.half[2] * fabsf(dot(box.axes[2], axis));
 }
 
 // Returns false if this axis separates the two boxes.
@@ -249,13 +242,13 @@ static __device__ bool sat_test_axis(
     const SATBox& a, const SATBox& b, const vec3& centerDelta,
     vec3 axis, int axisA, int axisB, SATResult& best
 ) {
-    const float lengthSquared = sat_dot(axis, axis);
+    const float lengthSquared = dot(axis, axis);
     if (lengthSquared < 1e-12f) return true; // Parallel edge axes.
 
     // Compare depths along unit axes so all 15 tests use the same units.
     axis *= rsqrtf(lengthSquared);
 
-    const float separation = sat_dot(centerDelta, axis);
+    const float separation = dot(centerDelta, axis);
     const float depth = projected_radius(a, axis)
                       + projected_radius(b, axis)
                       - fabsf(separation);
@@ -302,7 +295,7 @@ static __device__ SATResult test_box_pair(
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
             if (!sat_test_axis(a, b, centerDelta,
-                               sat_cross(a.axes[i], b.axes[j]), i, j, best))
+                               cross(a.axes[i], b.axes[j]), i, j, best))
                 return miss;
         }
     }
@@ -324,6 +317,194 @@ __global__ void narrow_phase(
     results[i] = test_box_pair(bodies[pair.first], bodies[pair.second]);
 }
 
+__device__ float clamp_range(float x, float lo, float hi) {
+    return fminf(hi, fmaxf(lo, x));
+}
+
+__device__ ContactBox contact_box(const RigidBody& body) {
+    const mat4 r = mat4::rotate(body.orientation);
+    return ContactBox{
+        body.position,
+        {
+            vec3{r[0], r[1], r[2]},
+            vec3{r[4], r[5], r[6]},
+            vec3{r[8], r[9], r[10]}
+        },
+        {body.halfExtents.x, body.halfExtents.y, body.halfExtents.z}
+    };
+}
+
+__device__ vec3 local_anchor(const ContactBox& box, const vec3& world) {
+    const vec3 offset = world - box.center;
+    return vec3{
+        dot(offset, box.axis[0]),
+        dot(offset, box.axis[1]),
+        dot(offset, box.axis[2])
+    };
+}
+
+// Keep points satisfying dot(point - origin, axis) <= limit.
+__device__ int clip_polygon(
+    const vec3* input, int count, vec3* output,
+    const vec3& origin, const vec3& axis, float limit
+) {
+    if (count == 0) return 0;
+
+    int written = 0;
+    vec3 prev = input[count - 1];
+    float prev_dist = dot(prev - origin, axis) - limit;
+
+    for (int i = 0; i < count; ++i) {
+        const vec3 curr = input[i];
+        const float curr_dist = dot(curr - origin, axis) - limit;
+
+        if ((prev_dist < 0.0f && curr_dist > 0.0f) ||
+            (prev_dist > 0.0f && curr_dist < 0.0f)) {
+            const float t = prev_dist / (prev_dist - curr_dist);
+            output[written++] = prev + t * (curr - prev);
+        }
+        if (curr_dist <= 0.0f) {
+            output[written++] = curr;
+        }
+
+        prev = curr;
+        prev_dist = curr_dist;
+    }
+
+    return written;
+}
+
+__device__ void build_face_contacts(
+    const ContactBox& a, const ContactBox& b, const SATResult& sat,
+    ContactManifold& out
+) {
+    const bool reference_is_a = sat.axisA >= 0;
+    const ContactBox& ref = reference_is_a ? a : b;
+    const ContactBox& inc = reference_is_a ? b : a;
+    const int face = reference_is_a ? sat.axisA : sat.axisB;
+    const vec3 n = reference_is_a ? sat.normal : -1.0f * sat.normal;
+
+    const float ref_sign = dot(ref.axis[face], n) >= 0.0f ? 1.0f : -1.0f;
+    const vec3 ref_center = ref.center + (ref_sign * ref.half[face]) * ref.axis[face];
+
+    // Choose the incident face whose outward normal most opposes n.
+    int inc_face = 0;
+    float alignment = dot(inc.axis[0], n);
+    for (int k = 1; k < 3; ++k) {
+        const float d = dot(inc.axis[k], n);
+        if (fabsf(d) > fabsf(alignment)) {
+            inc_face = k;
+            alignment = d;
+        }
+    }
+
+    //polygon starts with the 4 corners of the incident face as rectangle
+    const float inc_sign = alignment >= 0.0f ? -1.0f : 1.0f;
+    const vec3 c = inc.center + (inc_sign * inc.half[inc_face]) * inc.axis[inc_face];
+    const int iu = (inc_face + 1) % 3;
+    const int iv = (inc_face + 2) % 3;
+    const vec3 u = inc.half[iu] * inc.axis[iu];
+    const vec3 v = inc.half[iv] * inc.axis[iv];
+
+    vec3 polygon[8] = {c - u - v, c + u - v, c + u + v, c - u + v};
+    vec3 scratch[8];
+
+    const int ru = (face + 1) % 3;
+    const int rv = (face + 2) % 3;
+    int count = clip_polygon(polygon, 4, scratch, ref_center, ref.axis[ru], ref.half[ru]);
+    count = clip_polygon(scratch, count, polygon, ref_center, -1.0f * ref.axis[ru], ref.half[ru]);
+    count = clip_polygon(polygon, count, scratch, ref_center, ref.axis[rv], ref.half[rv]);
+    count = clip_polygon(scratch, count, polygon, ref_center, -1.0f * ref.axis[rv], ref.half[rv]);
+
+    for (int i = 0; i < count; ++i) {
+        const vec3 p_inc = polygon[i];
+        const float gap = dot(p_inc - ref_center, n);
+        if (gap > 0.0f) continue;
+
+        const vec3 p_ref = p_inc - gap * n;
+        const vec3& p_a = reference_is_a ? p_ref : p_inc;
+        const vec3& p_b = reference_is_a ? p_inc : p_ref;
+
+        out.contacts[out.count++] = Contact{
+            local_anchor(a, p_a),
+            local_anchor(b, p_b),
+            0.0f
+        };
+    }
+}
+
+__device__ vec3 support_edge_center(
+    const ContactBox& box, int edge_axis, const vec3& direction
+) {
+    vec3 center = box.center;
+    for (int k = 0; k < 3; ++k) {
+        if (k == edge_axis) continue;
+        const float sign = dot(box.axis[k], direction) >= 0.0f ? 1.0f : -1.0f;
+        center += (sign * box.half[k]) * box.axis[k];
+    }
+    return center;
+}
+
+__device__ void build_edge_contact(
+    const ContactBox& a, const ContactBox& b, const SATResult& sat,
+    ContactManifold& out
+) {
+    const vec3 ca = support_edge_center(a, sat.axisA, sat.normal);
+    const vec3 cb = support_edge_center(b, sat.axisB, -1.0f * sat.normal);
+    const vec3& u = a.axis[sat.axisA];
+    const vec3& v = b.axis[sat.axisB];
+    const float ha = a.half[sat.axisA];
+    const float hb = b.half[sat.axisB];
+
+    // Minimize |ca + s*u - (cb + t*v)|² over the two finite edges.
+    const vec3 w = ca - cb;
+    const float uv = dot(u, v);
+    const float uw = dot(u, w);
+    const float vw = dot(v, w);
+    const float denom = 1.0f - uv * uv;
+
+    float s = denom > 1e-7f
+        ? clamp_range((uv * vw - uw) / denom, -ha, ha)
+        : 0.0f;
+    const float t = clamp_range(vw + uv * s, -hb, hb);
+    s = clamp_range(uv * t - uw, -ha, ha);
+
+    out.contacts[0] = Contact{
+        local_anchor(a, ca + s * u),
+        local_anchor(b, cb + t * v),
+        0.0f
+    };
+    out.count = 1;
+}
+
+__global__ void build_contact_manifolds(
+    const RigidBody* bodies,
+    const CollisionPair* pairs,
+    const SATResult* sat_results,
+    ContactManifold* manifolds,
+    uint64_t pair_count
+) {
+    const uint64_t i = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= pair_count) return;
+
+    ContactManifold& out = manifolds[i];
+    out.count = 0;
+
+    const SATResult& sat = sat_results[i];
+    if (!sat.hit) return;
+
+    const CollisionPair& pair = pairs[i];
+    const ContactBox a = contact_box(bodies[pair.first]);
+    const ContactBox b = contact_box(bodies[pair.second]);
+    out.normal = sat.normal;
+
+    if (sat.axisA >= 0 && sat.axisB >= 0) {
+        build_edge_contact(a, b, sat, out);
+    } else {
+        build_face_contacts(a, b, sat, out);
+    }
+}
+
 __global__ void build_render_transforms(
     const RigidBody* bodies,
     const mat4* BODY_FROM_LOCALS,
@@ -340,8 +521,6 @@ __global__ void build_render_transforms(
     const mat4 world_from_body = translation * rotation;
     const mat4 world_from_local = world_from_body * BODY_FROM_LOCALS[i];
 
-
-
     output[i].WORLD_FROM_LOCAL = world_from_local;
     output[i].CLIP_FROM_LOCAL = CLIP_FROM_WORLD * world_from_local;
     output[i].WORLD_FROM_LOCAL_NORMAL = rotation * BODY_FROM_LOCAL_NORMALS[i];
@@ -355,24 +534,327 @@ __global__ void build_render_transforms(
 
 
 
-void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, Transform *output){
+// Device-only math for the contact solver. RigidBody retains the renderer's
+// existing host/device storage layout.
+namespace avbd_step {
+
+
+__device__ inline quat apply_rotation(const quat& q, const vec3& delta) {
+    const float angle = sqrtf(dot(delta, delta));
+    const float half_angle = 0.5f * angle;
+    const float scale = angle > 1.0e-6f ? sinf(half_angle) / angle : 0.5f;
+    const vec3 v = scale * delta;
+    const quat updated = quat{v.x, v.y, v.z, cosf(half_angle)} * q;
+    const float inv_length = rsqrtf(
+        updated.x * updated.x + updated.y * updated.y +
+        updated.z * updated.z + updated.w * updated.w);
+    return quat{inv_length * updated.x, inv_length * updated.y,
+                inv_length * updated.z, inv_length * updated.w};
+}
+
+__device__ inline vec3 rotation_difference(const quat& current, const quat& target) {
+    quat q = current * conjugate(target);
+    if (q.w < 0.0f) q = quat{-q.x, -q.y, -q.z, -q.w};
+    const vec3 v{q.x, q.y, q.z};
+    const float sine = sqrtf(dot(v, v));
+    const float scale = sine > 1.0e-6f ? 2.0f * atan2f(sine, q.w) / sine : 2.0f;
+    return scale * v;
+}
+
+// Solve a symmetric positive definite 6x6 body block by Cholesky.
+__device__ inline bool factor_and_solve(float (&h)[6][6], float (&rhs)[6]) {
+    for (int row = 0; row < 6; ++row) {
+        for (int col = 0; col <= row; ++col) {
+            float value = h[row][col];
+            for (int k = 0; k < col; ++k) value -= h[row][k] * h[col][k];
+            if (row == col) {
+                if (!(value > 0.0f) || !isfinite(value)) return false;
+                h[row][col] = sqrtf(value);
+            } else {
+                h[row][col] = value / h[col][col];
+            }
+        }
+        for (int k = 0; k < row; ++k) rhs[row] -= h[row][k] * rhs[k];
+        rhs[row] /= h[row][row];
+    }
+    for (int row = 5; row >= 0; --row) {
+        for (int k = row+1; k < 6; ++k) rhs[row] -= h[k][row] * rhs[k];
+        rhs[row] /= h[row][row];
+        if (!isfinite(rhs[row])) return false;
+    }
+    return true;
+}
+
+__global__ void apply_impulse(RigidBody* bodies, PhysicsInput input) {
+    RigidBody& body = bodies[input.selectedBody];
+    if (body.inverseMass > 0.0f) {
+        body.linearVelocity += body.inverseMass * input.impulse;
+    }
+}
+
+__global__ void predict_poses(RigidBody* bodies, AVBDStepBody* states, int count,
+                              float dt) {
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= count) return;
+    RigidBody& body = bodies[i];
+    AVBDStepBody& state = states[i];
+    state.previous = {body.position, body.orientation};
+    state.predicted = state.previous;
+    if (body.inverseMass <= 0.0f) return;
+
+    vec3 velocity = body.linearVelocity;
+    velocity.z -= 9.81f*dt; // Blender scenes are Z-up.
+    state.predicted.position = state.previous.position + dt * velocity;
+    state.predicted.orientation = apply_rotation(state.previous.orientation,
+                                                 dt * body.angularVelocity);
+    body.position = state.predicted.position;
+    body.orientation = state.predicted.orientation;
+}
+
+__global__ void update_velocities(RigidBody* bodies, const AVBDStepBody* states,
+                                  int count, float dt) {
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= count || bodies[i].inverseMass <= 0.0f) return;
+    RigidBody& body = bodies[i];
+    const AVBDStepPose previous = states[i].previous;
+    const float inverse_dt = 1.0f / dt;
+    body.linearVelocity = inverse_dt * (body.position - previous.position);
+    body.angularVelocity = inverse_dt
+        * rotation_difference(body.orientation, previous.orientation);
+}
+
+
+__device__ inline float contact_stiffness(
+    const RigidBody& a, const RigidBody& b, float dt, uint32_t point_count
+) {
+    // Scale by the translational reduced mass and divide across the manifold.
+    return 4.0f / ((a.inverseMass + b.inverseMass) * dt * dt * point_count);
+}
+
+__device__ inline float contact_gap(
+    const RigidBody& a, const RigidBody& b, vec3 ra, vec3 rb, vec3 normal
+) {
+    return dot((b.position - a.position) + (rb - ra), normal);
+}
+
+__device__ inline void solve_body(RigidBody* bodies, const AVBDStepBody* states,
+                                  const CollisionPair* pairs,
+                                  const ContactManifold* manifolds,
+                                  const uint64_t* offsets, const uint64_t* incident,
+                                  uint32_t i, float dt) {
+    RigidBody& body = bodies[i];
+    const AVBDStepPose predicted = states[i].predicted;
+    const float inv_dt_sq = 1.0f / (dt*dt);
+    const float position_weight = inv_dt_sq / body.inverseMass;
+    const vec3 translation_error = body.position - predicted.position;
+    const quat orientation = body.orientation;
+    const vec3 angular_error = rotation_difference(orientation, predicted.orientation);
+    float h[6][6]{};
+    float rhs[6] = {-position_weight*translation_error.x, -position_weight*translation_error.y,
+                    -position_weight*translation_error.z, 0.0f, 0.0f, 0.0f};
+    for (int k = 0; k < 3; ++k) h[k][k] = position_weight;
+
+    const vec3 world_axes[] = {
+        rotate(orientation, vec3{1, 0, 0}),
+        rotate(orientation, vec3{0, 1, 0}),
+        rotate(orientation, vec3{0, 0, 1}),
+    };
+    const float inverse_inertia[] = {body.inverseInertia.x, body.inverseInertia.y,
+                                     body.inverseInertia.z};
+    for (int k = 0; k < 3; ++k) {
+        const vec3 axis = world_axes[k];
+        const float a[] = {axis.x, axis.y, axis.z};
+        const float weight = inv_dt_sq / inverse_inertia[k];
+        const float error = dot(axis, angular_error);
+        for (int row = 0; row < 3; ++row) {
+            rhs[row+3] -= weight*a[row]*error;
+            for (int col = 0; col <= row; ++col) {
+                h[row+3][col+3] += weight*a[row]*a[col];
+            }
+        }
+    }
+
+    for (uint64_t entry = offsets[i]; entry < offsets[i + 1]; ++entry) {
+        const uint64_t pair_index = incident[entry];
+        const CollisionPair pair = pairs[pair_index];
+        const RigidBody& a = bodies[pair.first];
+        const RigidBody& b = bodies[pair.second];
+        const ContactManifold& manifold = manifolds[pair_index];
+        const vec3 normal = manifold.normal;
+        const bool is_a = i == pair.first;
+        const vec3 direction = is_a ? -1.0f * normal : normal;
+        const float k = contact_stiffness(a, b, dt, manifold.count);
+
+        for (uint32_t point = 0; point < manifold.count; ++point) {
+            const Contact& contact = manifold.contacts[point];
+            const vec3 ra = rotate(a.orientation, contact.localA);
+            const vec3 rb = rotate(b.orientation, contact.localB);
+            const float gap = contact_gap(a, b, ra, rb, normal);
+            const float force = contact.lambda - k * gap;
+            if (force <= 0.0f) continue;
+
+            const vec3 angular = cross(is_a ? ra : rb, direction);
+            const float j[] = {direction.x, direction.y, direction.z,
+                               angular.x, angular.y, angular.z};
+            for (int row = 0; row < 6; ++row) {
+                rhs[row] += j[row] * force;
+                for (int col = 0; col <= row; ++col) {
+                    h[row][col] += k * j[row] * j[col];
+                }
+            }
+        }
+    }
+
+    if (factor_and_solve(h, rhs)) {
+        body.position += vec3{rhs[0], rhs[1], rhs[2]};
+        body.orientation = apply_rotation(orientation, {rhs[3], rhs[4], rhs[5]});
+    }
+}
+
+
+
+__global__ void mark_active_endpoints(
+    const RigidBody* bodies, const CollisionPair* pairs,
+    const ContactManifold* manifolds, uint8_t* masks, uint64_t count
+) {
+    const uint64_t i = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const CollisionPair pair = pairs[i];
+    masks[i] = manifolds[i].count == 0 ? 0 : uint8_t(
+        (bodies[pair.first].inverseMass > 0.0f ? 1 : 0) |
+        (bodies[pair.second].inverseMass > 0.0f ? 2 : 0));
+}
+
+__global__ void solve_color(
+    RigidBody* bodies, const AVBDStepBody* states,
+    const CollisionPair* pairs, const ContactManifold* manifolds,
+    const uint64_t* offsets, const uint64_t* incident,
+    const uint32_t* color_bodies, uint32_t count, float dt
+) {
+    const uint32_t lane = blockIdx.x * blockDim.x + threadIdx.x;
+    if (lane >= count) return;
+    const uint32_t body = color_bodies[lane];
+    if (bodies[body].inverseMass <= 0.0f) return;
+    solve_body(bodies, states, pairs, manifolds, offsets, incident, body, dt);
+}
+
+__global__ void update_contact_forces(
+    const RigidBody* bodies, const CollisionPair* pairs,
+    ContactManifold* manifolds, uint64_t count, float dt
+) {
+    const uint64_t i = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    ContactManifold& manifold = manifolds[i];
+    if (manifold.count == 0) return;
+
+    const CollisionPair pair = pairs[i];
+    const RigidBody& a = bodies[pair.first];
+    const RigidBody& b = bodies[pair.second];
+    const quat qa = a.orientation;
+    const quat qb = b.orientation;
+    const vec3 normal = manifold.normal;
+    const float k = contact_stiffness(a, b, dt, manifold.count);
+    for (uint32_t point = 0; point < manifold.count; ++point) {
+        Contact& contact = manifold.contacts[point];
+        const vec3 ra = rotate(qa, contact.localA);
+        const vec3 rb = rotate(qb, contact.localB);
+        const float gap = contact_gap(a, b, ra, rb, normal);
+        contact.lambda = fmaxf(0.0f, contact.lambda - k * gap);
+    }
+}
+
+struct Schedule {
+    std::vector<uint64_t> offsets;
+    std::vector<uint64_t> incident;
+    std::vector<uint32_t> bodies;
+    std::vector<uint32_t> color_offsets;
+};
+
+Schedule build_schedule(
+    uint32_t body_count, const std::vector<CollisionPair>& pairs,
+    const std::vector<uint8_t>& masks
+) {
+    Schedule result;
+    result.offsets.resize(size_t(body_count) + 1);
+    for (size_t i = 0; i < pairs.size(); ++i) {
+        if (masks[i] & 1) ++result.offsets[pairs[i].first + 1];
+        if (masks[i] & 2) ++result.offsets[pairs[i].second + 1];
+    }
+    std::partial_sum(result.offsets.begin(), result.offsets.end(),
+                     result.offsets.begin());
+    result.incident.resize(result.offsets.back());
+    auto next = result.offsets;
+    for (size_t i = 0; i < pairs.size(); ++i) {
+        if (masks[i] & 1) result.incident[next[pairs[i].first]++] = i;
+        if (masks[i] & 2) result.incident[next[pairs[i].second]++] = i;
+    }
+
+    // Greedy coloring in body-ID order. Static neighbors affect the solve
+    // via the incident lists and impose no coloring dependency.
+    constexpr uint32_t unassigned = UINT32_MAX;
+    std::vector<uint32_t> colors(body_count, unassigned);
+    std::vector<uint32_t> last_used(body_count, unassigned);
+    uint32_t color_count = 0;
+    for (uint32_t body = 0; body < body_count; ++body) {
+        for (uint64_t j = result.offsets[body]; j < result.offsets[body + 1]; ++j) {
+            const uint64_t i = result.incident[j];
+            if (masks[i] != 3) continue;
+            const CollisionPair pair = pairs[i];
+            const uint32_t neighbor = pair.first == body ? pair.second : pair.first;
+            if (colors[neighbor] != unassigned) last_used[colors[neighbor]] = body;
+        }
+        uint32_t color = 0;
+        while (last_used[color] == body) ++color;
+        colors[body] = color;
+        color_count = std::max(color_count, color + 1);
+    }
+
+    result.color_offsets.resize(size_t(color_count) + 1);
+    for (uint32_t color : colors) ++result.color_offsets[color + 1];
+    std::partial_sum(result.color_offsets.begin(), result.color_offsets.end(),
+                     result.color_offsets.begin());
+    result.bodies.resize(body_count);
+    auto color_next = result.color_offsets;
+    for (uint32_t body = 0; body < body_count; ++body) {
+        result.bodies[color_next[colors[body]]++] = body;
+    }
+    return result;
+}
+
+} // namespace avbd_step
+
+void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, Transform *output, float dt){
     if (bodyCount == 0) return;
+    if (!(dt > 0.0f) || !std::isfinite(dt)) {
+        throw std::invalid_argument("Physics timestep must be positive and finite");
+    }
     const int n = static_cast<int>(bodyCount);
 
     uint32_t blocks_per_grid = (n - 1) / BLOCK + 1;
 
+    if (input.selectedBody >= 0 && input.selectedBody < n) {
+        avbd_step::apply_impulse<<<1, 1>>>(deviceBodies, input);
+        checkCudaErrors(cudaGetLastError());
+    }
+    avbd_step::predict_poses<<<blocks_per_grid, BLOCK>>>(
+        deviceBodies, deviceStepBodies, n, dt);
+    checkCudaErrors(cudaGetLastError());
+
     //temporary world bounds for LBVH
     const vec3 worldMin{-5.0f, -5.0f, -2.0f};
     const vec3 worldMax{ 5.0f,  5.0f,  8.0f};
+
 
     //AABBs
     //	current poses -> object AABBs
     poses_to_AABBs<<<blocks_per_grid, BLOCK>>>(deviceBodies, deviceAABBs, n);
     checkCudaErrors(cudaGetLastError());
 
+
     //LBVH construction
     //	objects AABBs-> LBVH
     compute_morton_keys<<<blocks_per_grid, BLOCK>>>(deviceAABBs, deviceMortonKeys, n, worldMin, worldMax); //AABBs -> morton keys
+    checkCudaErrors(cudaGetLastError());
 
     checkCudaErrors(cub::DeviceRadixSort::SortKeys(deviceSortTemp, sortTempBytes, deviceMortonKeys, deviceSortedMortonKeys, n)); // sort morton keys (id breaks ties)
 
@@ -387,34 +869,75 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, T
 
     fill_bounds<<<blocks_per_grid, BLOCK>>>(deviceSortedMortonKeys, deviceAABBs, nodes, arrivals, n);
     checkCudaErrors(cudaGetLastError());
-    
-    //LBVH traversal 
-    //	LBVH -> potential collision pair indices
-    checkCudaErrors(cudaMemsetAsync(deviceCollisionCount_ptr, 0, sizeof(uint64_t)));
 
-    findPotentialCollisions<<<blocks_per_grid, BLOCK>>>( 
-        cp_list, deviceCollisionCount_ptr, maxCollisionCount, nodes, deviceSortedMortonKeys, n);
-    checkCudaErrors(cudaGetLastError());
+    uint64_t pairCount = 0;
+    if (n > 1) {
+        checkCudaErrors(cudaMemsetAsync(deviceCollisionCount_ptr, 0, sizeof(pairCount)));
+        findPotentialCollisions<<<blocks_per_grid, BLOCK>>>(
+            cp_list, deviceCollisionCount_ptr, maxCollisionCount, nodes,
+            deviceSortedMortonKeys, n);
+        checkCudaErrors(cudaGetLastError());
 
-    //Narrow-phase
-    //  SAT results are aligned with collision pairs
-    const uint64_t pairCount = *deviceCollisionCount_ptr;
+        checkCudaErrors(cudaMemcpy(
+            &pairCount, deviceCollisionCount_ptr, sizeof(pairCount),
+            cudaMemcpyDeviceToHost));
+    }
+
+    if (pairCount > maxCollisionCount) {
+        throw std::runtime_error("Broad-phase collision pair buffer overflow");
+    }
     if (pairCount > 0) {
         const auto pairBlocks = static_cast<unsigned int>((pairCount - 1) / BLOCK + 1);
 
-        narrow_phase<<<pairBlocks, BLOCK>>>(
-            deviceBodies, cp_list, pairCount, deviceSATResults);
+        narrow_phase<<<pairBlocks, BLOCK>>>(deviceBodies, cp_list, pairCount, deviceSATResults);
         checkCudaErrors(cudaGetLastError());
+        build_contact_manifolds<<<pairBlocks, BLOCK>>>(
+            deviceBodies, cp_list, deviceSATResults, deviceManifolds, pairCount);
+        checkCudaErrors(cudaGetLastError());
+
+        avbd_step::mark_active_endpoints<<<pairBlocks, BLOCK>>>(
+            deviceBodies, cp_list, deviceManifolds, deviceContactMasks, pairCount);
+        checkCudaErrors(cudaGetLastError());
+
+        std::vector<CollisionPair> host_pairs(static_cast<size_t>(pairCount));
+        std::vector<uint8_t> host_masks(host_pairs.size());
+        checkCudaErrors(cudaMemcpy(host_pairs.data(), cp_list,
+            host_pairs.size() * sizeof(CollisionPair), cudaMemcpyDeviceToHost));
+        checkCudaErrors(cudaMemcpy(host_masks.data(), deviceContactMasks,
+            host_masks.size() * sizeof(uint8_t), cudaMemcpyDeviceToHost));
+
+        const auto schedule =
+            avbd_step::build_schedule(uint32_t(n), host_pairs, host_masks);
+        if (!schedule.incident.empty()) {
+            checkCudaErrors(cudaMemcpy(deviceContactOffsets, schedule.offsets.data(),
+                schedule.offsets.size() * sizeof(uint64_t), cudaMemcpyHostToDevice));
+            checkCudaErrors(cudaMemcpy(deviceIncidentPairs, schedule.incident.data(),
+                schedule.incident.size() * sizeof(uint64_t), cudaMemcpyHostToDevice));
+            checkCudaErrors(cudaMemcpy(deviceColorBodies, schedule.bodies.data(),
+                schedule.bodies.size() * sizeof(uint32_t), cudaMemcpyHostToDevice));
+
+            constexpr int iterations = 12;
+            for (int iteration = 0; iteration < iterations; ++iteration) {
+                for (size_t color = 1; color < schedule.color_offsets.size(); ++color) {
+                    const uint32_t first = schedule.color_offsets[color - 1];
+                    const uint32_t count = schedule.color_offsets[color] - first;
+                    const uint32_t blocks = (count - 1) / BLOCK + 1;
+                    avbd_step::solve_color<<<blocks, BLOCK>>>(
+                        deviceBodies, deviceStepBodies, cp_list, deviceManifolds,
+                        deviceContactOffsets, deviceIncidentPairs,
+                        deviceColorBodies + first, count, dt);
+                    checkCudaErrors(cudaGetLastError());
+                }
+                avbd_step::update_contact_forces<<<pairBlocks, BLOCK>>>(
+                    deviceBodies, cp_list, deviceManifolds, pairCount, dt);
+                checkCudaErrors(cudaGetLastError());
+            }
+        }
     }
 
-    //Graph coloring
-    //	contacting dynamic bodies must have different colors.
-    
-    //AVBD solve (N iterations)
-    //	colored bodies with transforms and velocities -> new transforms and velocities
-
-    //AVBD update
-    //	apply 
+    avbd_step::update_velocities<<<blocks_per_grid, BLOCK>>>(
+        deviceBodies, deviceStepBodies, n, dt);
+    checkCudaErrors(cudaGetLastError());
 
     //Output
     //  Write new bodies as Transforms for Vulkan vertex shader to read
@@ -429,5 +952,3 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, T
     checkCudaErrors(cudaGetLastError());             // Check the launch.
     checkCudaErrors(cudaStreamSynchronize(nullptr)); // Check execution and flush printf.
 }
-
-

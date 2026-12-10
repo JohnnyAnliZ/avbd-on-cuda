@@ -294,7 +294,7 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 	if(render_physics){
 		//construct an input 
 		PhysicsInput physics_input{};
-		scene_system.physics_system.AVBD_step(physics_input, scene_system.CLIP_FROM_WORLD, workspace.Physics_Transforms_cuda_ptr);
+		scene_system.physics_system.AVBD_step(physics_input, scene_system.CLIP_FROM_WORLD, workspace.Physics_Transforms_cuda_ptr, render_params.dt);
 
 		cudaExternalSemaphoreSignalParams params{};
 		checkCudaErrors(cudaSignalExternalSemaphoresAsync(&workspace.Physics_ready_cuda, &params, 1, 0 ));

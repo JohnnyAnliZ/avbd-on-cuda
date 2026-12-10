@@ -976,13 +976,14 @@ void RTG::run(Application &application) {
 		}
 		event_queue.clear();
 
-		{ //elapsed time handling:
-			std::chrono::high_resolution_clock::time_point after = std::chrono::high_resolution_clock::now();
-			float dt = float(std::chrono::duration< double >(after - before).count());
-			before = after;
 
-			dt = std::min(dt, 0.1f); //lag if frame rate dips too low
+		//elapsed time handling:
+		std::chrono::high_resolution_clock::time_point after = std::chrono::high_resolution_clock::now();
+		float dt = float(std::chrono::duration< double >(after - before).count());
+		before = after;
 
+		dt = std::min(dt, 0.1f); //lag if frame rate dips too low
+		{ 
 			//in headless mode, override dt:
 			if (configuration.headless) dt = headless_dt;
 
@@ -1057,9 +1058,9 @@ void RTG::run(Application &application) {
 			}
 			
 		}
-		//call render function(queue rendering work):
 
 		application.render(*this, RenderParams{
+			.dt = dt,
 			.workspace_index = workspace_index,
 			.image_index = image_index,
 			.image_available = workspaces[workspace_index].image_available,

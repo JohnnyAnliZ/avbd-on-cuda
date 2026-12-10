@@ -46,6 +46,35 @@ struct SATBox {
     float half[3];
 };
 
+struct Contact {
+    vec3 localA;
+    vec3 localB;
+    float lambda = 0.0f;
+};
+
+struct ContactManifold {
+    uint32_t count;
+    vec3 normal;
+    Contact contacts[8];
+};
+
+struct ContactBox {
+    vec3 center;
+    vec3 axis[3];
+    float half[3];
+};
+
+
+struct AVBDStepPose {
+    vec3 position;
+    quat orientation;
+};
+
+struct AVBDStepBody {
+    AVBDStepPose previous;
+    AVBDStepPose predicted;
+};
+
 
 class PhysicsSystem {
 public:
@@ -57,7 +86,8 @@ public:
 
     void initialize(const RigidBody* bodies, const mat4* BODY_FROM_LOCALS, const mat4* BODY_FROM_LOCAL_NORMALS, size_t count);
 
-    void AVBD_step(PhysicsInput input, const mat4 &CLIP_FROM_WORLD, Transform *output);
+    void AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
+               Transform* output, float dt = 1.0f / 60.0f);
 
 private:
     RigidBody* deviceBodies = nullptr;      //buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for physics calculations
@@ -79,7 +109,15 @@ private:
     uint64_t maxCollisionCount = 0;
     CollisionPair *cp_list = nullptr; 
 
-    SATResult *deviceSATResults = nullptr;
+    SATResult *deviceSATResults = nullptr;// aligned with collision pairs
+
+    ContactManifold *deviceManifolds = nullptr;// aligned with collision pairs
+
+    AVBDStepBody* deviceStepBodies = nullptr;
+    uint8_t* deviceContactMasks = nullptr;
+    uint64_t* deviceContactOffsets = nullptr;
+    uint64_t* deviceIncidentPairs = nullptr;
+    uint32_t* deviceColorBodies = nullptr;
 
 
     mat4* device_BODY_FROM_LOCALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
