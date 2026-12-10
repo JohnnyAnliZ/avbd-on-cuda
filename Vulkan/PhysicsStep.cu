@@ -618,6 +618,7 @@ __global__ void update_velocities(RigidBody* bodies, const AVBDStepBody* states,
     RigidBody& body = bodies[i];
     const AVBDStepPose previous = states[i].previous;
     const float inverse_dt = 1.0f / dt;
+
     body.linearVelocity = inverse_dt * (body.position - previous.position);
     body.angularVelocity = inverse_dt
         * rotation_difference(body.orientation, previous.orientation);

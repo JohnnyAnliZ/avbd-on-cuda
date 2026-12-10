@@ -138,11 +138,11 @@ struct vec4{
 		z = _z;
 		w = _w;
 	}
-	vec4 (vec3 xyz, float w){
+	vec4 (vec3 xyz, float _w){
 		x = xyz.x;
 		y = xyz.y;
 		z = xyz.z;
-		w = w;
+		w = _w;
 	}
 	vec4(){
 		x = 0;
