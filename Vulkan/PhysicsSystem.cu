@@ -2,6 +2,16 @@
 #include "CudaHelpers.hpp"
 
 
+uint32_t cp_list_size_heuristic(uint32_t bodies){
+    if(bodies < 65){
+        return bodies * (bodies - 1) / 2;
+    }
+    else{
+        return 32 * bodies;
+    }
+}
+
+
 void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LOCALS, const mat4 *BODY_FROM_LOCAL_NORMALS, size_t count){
     if (deviceBodies != nullptr) throw std::runtime_error("Physics already initialized");
     if(count == 0) return;
@@ -28,15 +38,6 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
         const size_t bytes = count * sizeof(AABB);
         checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
 
-        cudaError_t result = cudaMemcpy(
-            allocation, bodies, bytes, cudaMemcpyHostToDevice
-        );
-
-        if (result != cudaSuccess) {
-            cudaFree(allocation);
-            checkCudaErrors(result);
-        }
-
         deviceAABBs = allocation;
     }
 
@@ -45,17 +46,65 @@ void PhysicsSystem::initialize(const RigidBody *bodies, const mat4 *BODY_FROM_LO
         const size_t bytes = count * sizeof(uint64_t);
         checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
 
-        cudaError_t result = cudaMemcpy(
-            allocation, bodies, bytes, cudaMemcpyHostToDevice
-        );
-
-        if (result != cudaSuccess) {
-            cudaFree(allocation);
-            checkCudaErrors(result);
-        }
-
         deviceMortonKeys = allocation;
     }
+
+    {//deviceSortedMortonKeys
+        uint64_t *allocation = nullptr;
+        const size_t bytes = count * sizeof(uint64_t);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        deviceSortedMortonKeys = allocation;
+    }
+
+    {//ask for how many bytes of temporary GPU memory is needed for CUB to radix sort the morton codes
+        //this function populates sortTempBytes (it's passed in as non-const reference)
+        checkCudaErrors(cub::DeviceRadixSort::SortKeys(nullptr, sortTempBytes, deviceMortonKeys, deviceSortedKeys, count));
+        checkCudaErrors(cudaMalloc(&deviceSortTemp, sortTempBytes));
+    }
+
+    // 2n - 1 nodes when n > 0 
+    if(count > 0){
+        BVHNode *allocation = nullptr;
+        const size_t bytes = count * sizeof(BVHNode);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        nodes = allocation;
+    }
+
+    if(count > 1){//deviceSortedMortonKeys
+        int *allocation = nullptr;
+        const size_t bytes = (count-1) * sizeof(int);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        arrivals = allocation;
+    }
+
+    {//cp_list
+        CollisionPair *allocation = nullptr;
+        maxCollisionCount = cp_list_size_heuristic(count);
+        const size_t bytes = maxCollisionCount * sizeof(CollisionPair);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        cp_list = allocation;
+    }
+
+    {//deviceCollisionCount_ptr
+        uint64_t *allocation = nullptr;
+        const size_t bytes = sizeof(uint64_t);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        deviceCollisionCount_ptr = allocation;
+    }
+
+    {//deviceSATResults
+        uint64_t *allocation = nullptr;
+        const size_t bytes = maxCollisionCount * sizeof(SATResult);
+        checkCudaErrors(cudaMalloc(reinterpret_cast<void **>(&allocation), bytes));
+
+        deviceSATResults = allocation;
+    }
+
 
     {//device_BODY_FROM_LOCALS
         mat4 *allocation = nullptr;

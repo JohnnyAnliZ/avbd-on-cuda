@@ -3,6 +3,7 @@
 #include "Transform.hpp"
 #include <cstddef>
 
+
 struct RigidBody {
     vec3 position;
     quat orientation;
@@ -20,6 +21,31 @@ struct PhysicsInput {
     vec3 impulse = vec3(0.0f, 0.0f, 0.0f);
 };
 
+struct BVHNode {
+    AABB bounds;
+    int left;
+    int right;
+    int parent;
+};
+
+struct CollisionPair {
+    uint32_t first;
+    uint32_t second;
+};
+
+struct SATResult {
+    bool hit;
+    vec3 normal;       // Unit vector pointing from A toward B.
+    float depth;       // Positive for penetration, zero for touching.
+    int axisA;         // -1 if the winning axis doesn't use an axis of A.
+    int axisB;         // -1 if the winning axis doesn't use an axis of B.
+};
+
+struct SATBox {
+    vec3 axes[3];
+    float half[3];
+};
+
 
 class PhysicsSystem {
 public:
@@ -34,10 +60,28 @@ public:
     void AVBD_step(PhysicsInput input, const mat4 &CLIP_FROM_WORLD, Transform *output);
 
 private:
-	//buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for physics calculations
-    RigidBody* deviceBodies = nullptr;
-    AABB* deviceAABBs = nullptr;            // N entries, indexed by body ID
-    uint64_t* deviceMortonKeys = nullptr;   // N entries, sorted in place if supported
+    RigidBody* deviceBodies = nullptr;      //buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for physics calculations
+
+    AABB* deviceAABBs = nullptr;            // n entries, indexed by body ID
+
+    uint64_t* deviceMortonKeys = nullptr;   // n entries
+    uint64_t* deviceSortedMortonKeys = nullptr;   // n entries, sorted
+    size_t sortTempBytes = 0;
+    uint64_t* deviceSortTemp = nullptr;     // might have different number of bytes cuz it's used for sorting
+
+    // layout :
+    //      n - 1 internal nodes followed by n leaf nodes
+    BVHNode* nodes = nullptr;
+    // to atomically have each inner node only be visited once in the bottom-up inner nodes bound filling 
+    int *arrivals = nullptr;
+
+    uint64_t *deviceCollisionCount_ptr = nullptr;
+    uint64_t maxCollisionCount = 0;
+    CollisionPair *cp_list = nullptr; 
+
+    SATResult *deviceSATResults = nullptr;
+
+
     mat4* device_BODY_FROM_LOCALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
     mat4* device_BODY_FROM_LOCAL_NORMALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
 

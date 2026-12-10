@@ -251,7 +251,13 @@ function custom_flags_and_rules() {
 	//- - - - - - - - - - - - -
 	//custom rule that runs CUDA
 	maek.DEFAULT_OPTIONS.CUDA = [`${CUDA}/bin/nvcc` + (maek.OS === 'windows' ? '.exe' : ''), '-g', '-O3', '-std=c++20', '-arch=sm_86']
-	maek.DEFAULT_OPTIONS.CUDAFlags = ['-Xcompiler', '/MD','-Xcompiler', '/FS', '-I.', '-I', `${VULKAN_SDK}/include`, '-I', '../glfw-3.4.bin.WIN64/include']
+	maek.DEFAULT_OPTIONS.CUDAFlags = [
+		'-Xcompiler', '/MD',
+		'-Xcompiler', '/FS', 
+		'-Xcompiler', '/Zc:preprocessor', 
+		'-I.', 
+		'-I', `${VULKAN_SDK}/include`, 
+		'-I', '../glfw-3.4.bin.WIN64/include']
 	
 	maek.CUDA = (cudaFile, objFileBase, localOptions = {}) => {
 		const path = require('path').posix; //NOTE: expect posix-style paths even on windows
