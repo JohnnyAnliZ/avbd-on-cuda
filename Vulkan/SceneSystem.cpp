@@ -367,7 +367,16 @@ void SceneSystem::load_scene() {
 		assert(body_count == body_from_locals.size());
 		assert(body_count == body_from_local_normals.size());
 
-		physics_system.initialize(rigid_bodies.data(), body_from_locals.data(), body_from_local_normals.data(), rigid_bodies.size());
+		const auto& morton_settings = scene72.scene.mortonBounds;
+		const bool dynamic_bounds = !morton_settings || morton_settings->dynamic;
+		AABB morton_bounds;
+		if (!dynamic_bounds) {
+			morton_bounds.min = morton_settings->minBound;
+			morton_bounds.max = morton_settings->maxBound;
+		}
+		physics_system.initialize(rigid_bodies.data(), body_from_locals.data(),
+			body_from_local_normals.data(), rigid_bodies.size(), dynamic_bounds,
+			dynamic_bounds ? nullptr : &morton_bounds);
 	}
 }
 

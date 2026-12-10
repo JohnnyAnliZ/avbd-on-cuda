@@ -329,6 +329,48 @@ S72 S72::load(std::string const &scene_file) {
 				}
 				object.erase(f);
 			}
+
+			// "mortonBounds" is optional:
+			if (auto f = object.find("mortonBounds"); f != object.end()) {
+				const std::string what = "Scene \"" + name + "\"'s mortonBounds";
+
+				auto nested = f->second.as_object();
+				if (!nested) {
+					throw std::runtime_error(what + " must be an object.");
+				}
+
+				auto bounds = std::move(*nested);
+				const auto min = extract_float_vector(&bounds, "min", what + ".min");
+				const auto max = extract_float_vector(&bounds, "max", what + ".max");
+
+				if (min.size() != 3 || max.size() != 3) {
+					throw std::runtime_error(what + ".min and .max must each contain three numbers.");
+				}
+
+				for (int axis = 0; axis < 3; ++axis) {
+					if (!std::isfinite(min[axis]) || !std::isfinite(max[axis]) ||
+						min[axis] > max[axis]) {
+						throw std::runtime_error(what + " requires finite min <= max on each axis.");
+					}
+				}
+
+				bool dynamic = false;
+				if (auto d = bounds.find("dynamic"); d != bounds.end()) {
+					const auto value = d->second.as_bool();
+					if (!value.has_value()) {
+						throw std::runtime_error(what + ".dynamic must be a boolean.");
+					}
+					dynamic = *value;
+				}
+
+				scene.mortonBounds = Scene::MortonBoundsSettings{
+					vec3{min[0], min[1], min[2]},
+					vec3{max[0], max[1], max[2]},
+					dynamic,
+				};
+				object.erase(f);
+			}
+			
 		} else if (type == "NODE") {
 			//get a reference to the object we are parsing into:
 			Node &node = s72.nodes[name];

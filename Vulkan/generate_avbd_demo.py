@@ -104,7 +104,7 @@ def configure_view(nodes, roots, records, center, radius, shadows):
         raise ValueError("Template needs a root node with a perspective camera.")
 
 
-def build_scene(template, layout, edge, shadows):
+def build_scene(template, layout, edge, shadows, dynamic_bounds=True):
     version, *records = template
     if version != "s72-v2":
         raise ValueError("Expected an s72-v2 template.")
@@ -123,8 +123,8 @@ def build_scene(template, layout, edge, shadows):
     placements = list(layout)
     xs, ys, zs = zip(*(position for position, _ in placements))
     center = [(min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(zs) + edge) / 2]
-    floor_half_x = (max(xs) - min(xs)) / 2 + 3 * edge
-    floor_half_y = (max(ys) - min(ys)) / 2 + 3 * edge
+    floor_half_x = (max(xs) - min(xs)) / 2 + 20 * edge
+    floor_half_y = (max(ys) - min(ys)) / 2 + 20 * edge
     floor.update(mesh=cube["mesh"], translation=[center[0], center[1], -0.2],
                  rotation=IDENTITY, scale=[floor_half_x, floor_half_y, 0.2])
 
@@ -144,13 +144,15 @@ def build_scene(template, layout, edge, shadows):
             "mesh": cube["mesh"], "rigidBody": True, "mass": cube.get("mass", 1.0),
         })
     scene["roots"] = roots + [body["name"] for body in bodies]
+    scene["mortonBounds"] = {
+        "min": [math.floor(min(xs) - 3 * edge), math.floor(min(ys) - 3 * edge), -2],
+        "max": [math.ceil(max(xs) + 3 * edge), math.ceil(max(ys) + 3 * edge),
+                math.ceil(max(zs) + 2 * edge)],
+        "dynamic": dynamic_bounds,
+    }
     # Physics controls the generated poses; omit the template's animation drivers.
     records = [r for r in records if r is not cube and r is not scene and r["type"] != "DRIVER"]
-    return [version, *records, *bodies, scene], (
-        (math.floor(min(xs) - 3 * edge), math.floor(min(ys) - 3 * edge), -2),
-        (math.ceil(max(xs) + 3 * edge), math.ceil(max(ys) + 3 * edge),
-         math.ceil(max(zs) + 2 * edge)),
-    )
+    return [version, *records, *bodies, scene]
 
 
 def main():
@@ -162,6 +164,9 @@ def main():
     parser.add_argument("--stack-height", type=int, default=8)
     parser.add_argument("--seed", type=int, default=418)
     parser.add_argument("--shadows", type=int, default=1024, help="Shadow-map width, or 0.")
+    parser.add_argument("--dynamic-bounds", choices=("on", "off"),
+                        help="Recompute Morton bounds each step (default: on). "
+                             "An explicit choice adds a mode suffix to the output name.")
     args = parser.parse_args()
     if args.count < 1 or args.stack_height < 1 or not math.isfinite(args.edge) or args.edge <= 0:
         parser.error("Count, stack height, and cube edge length must be positive.")
@@ -175,10 +180,14 @@ def main():
     else:
         layout = tower_layout(args.count, args.edge)
 
-    output = args.template.with_name(f"avbd_{args.layout}_{args.count}.s72")
+    dynamic_bounds = args.dynamic_bounds != "off"
+    suffix = ""
+    if args.dynamic_bounds is not None:
+        suffix = "_dynamic" if dynamic_bounds else "_fixed"
+    output = args.template.with_name(f"avbd_{args.layout}_{args.count}{suffix}.s72")
     try:
         template = json.loads(args.template.read_text(encoding="utf-8-sig"))
-        result, (lo, hi) = build_scene(template, layout, args.edge, args.shadows)
+        result = build_scene(template, layout, args.edge, args.shadows, dynamic_bounds)
         with output.open("x", encoding="utf-8") as stream:
             # One object per line keeps large generated scenes easy to inspect.
             stream.write("[\n")
@@ -191,7 +200,6 @@ def main():
         parser.exit(1, f"{exc}\n")
 
     print(f"{output}  ({args.count} dynamic cubes + 1 floor)")
-    print(f"Initial Morton bounds to try in PhysicsStep.cu: worldMin={lo}, worldMax={hi}")
 
 
 if __name__ == "__main__":

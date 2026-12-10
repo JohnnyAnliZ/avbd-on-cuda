@@ -80,6 +80,15 @@ struct S72 {
 	struct Scene {
 		std::string name;
 		std::vector< Node * > roots;
+
+		struct MortonBoundsSettings{//initial morton bounds for LBVH generation
+			vec3 minBound = vec3{-13.0f, -13.0f, -2.0f};
+			vec3 maxBound = vec3{13.0f, 13.0f, 8.0f};
+			//if dynamic, then min and max are comupted every frame
+			bool dynamic = true;
+		};
+		
+		std::optional<MortonBoundsSettings> mortonBounds;
 	};
 	Scene scene;
 

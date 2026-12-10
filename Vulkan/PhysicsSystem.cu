@@ -3,6 +3,7 @@
 
 #include <cuda_runtime.h>
 #include <cub/device/device_radix_sort.cuh>
+#include <stdexcept>
 
 uint32_t cp_list_size_heuristic(uint32_t bodies){
     if(bodies < 65){
@@ -17,12 +18,17 @@ void PhysicsSystem::initialize(
     const RigidBody* bodies,
     const mat4* BODY_FROM_LOCALS,
     const mat4* BODY_FROM_LOCAL_NORMALS,
-    size_t count
+    size_t count,
+    bool dynamic,
+    const AABB* mortonBounds
 ) {
     if (deviceBodies != nullptr) {
         throw std::runtime_error("Physics already initialized");
     }
     if (count == 0) return;
+    if (!dynamic && mortonBounds == nullptr) {
+        throw std::invalid_argument("Fixed Morton bounds are required");
+    }
 
     maxCollisionCount = cp_list_size_heuristic(count);
 
@@ -34,6 +40,12 @@ void PhysicsSystem::initialize(
 
     // LBVH construction.
     checkCudaErrors(cudaMalloc(&deviceAABBs, count * sizeof(*deviceAABBs)));
+    checkCudaErrors(cudaMalloc(&deviceMortonBounds, sizeof(*deviceMortonBounds)));
+    if (dynamic) {
+        const size_t blockCount = (count - 1) / MORTON_BLOCK_SIZE + 1;
+        checkCudaErrors(cudaMalloc(&devicePartialMortonBounds,
+            blockCount * sizeof(*devicePartialMortonBounds)));
+    }
     checkCudaErrors(cudaMalloc(&deviceMortonKeys, count * sizeof(*deviceMortonKeys)));
     checkCudaErrors(cudaMalloc(&deviceSortedMortonKeys, count * sizeof(*deviceSortedMortonKeys)));
     checkCudaErrors(cudaMalloc(&nodes, (2 * count - 1) * sizeof(*nodes)));
@@ -60,10 +72,14 @@ void PhysicsSystem::initialize(
         checkCudaErrors(cudaMalloc(&deviceIncidentPairs, 2 * maxCollisionCount * sizeof(*deviceIncidentPairs)));
     }
 
-    // Upload the initial body state and fixed mesh transforms.
+    // Upload the initial states and fixed mesh transforms.
+    dynamicMortonBounds = dynamic;
     checkCudaErrors(cudaMemcpy(deviceBodies, bodies, count * sizeof(*deviceBodies), cudaMemcpyHostToDevice));
+    if(!dynamicMortonBounds)
+        checkCudaErrors(cudaMemcpy(deviceMortonBounds, mortonBounds, sizeof(*deviceMortonBounds), cudaMemcpyHostToDevice));//just the one
     checkCudaErrors(cudaMemcpy(device_BODY_FROM_LOCALS, BODY_FROM_LOCALS, count * sizeof(*device_BODY_FROM_LOCALS), cudaMemcpyHostToDevice));
     checkCudaErrors(cudaMemcpy(device_BODY_FROM_LOCAL_NORMALS, BODY_FROM_LOCAL_NORMALS, count * sizeof(*device_BODY_FROM_LOCAL_NORMALS), cudaMemcpyHostToDevice));
+
 
     bodyCount = count;
 }
@@ -82,6 +98,8 @@ PhysicsSystem::~PhysicsSystem() {
     cudaFree(nodes);
     cudaFree(deviceSortedMortonKeys);
     cudaFree(deviceMortonKeys);
+    cudaFree(devicePartialMortonBounds);
+    cudaFree(deviceMortonBounds);
     cudaFree(deviceAABBs);
     cudaFree(device_BODY_FROM_LOCAL_NORMALS);
     cudaFree(device_BODY_FROM_LOCALS);

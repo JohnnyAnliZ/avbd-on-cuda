@@ -6,27 +6,72 @@
 #include <vector>
 #include <cuda/atomic>
 #include <cub/device/device_radix_sort.cuh>
+#include <cub/block/block_reduce.cuh>
 
 
-constexpr int BLOCK = 128;//threads per block
 
-__global__ void poses_to_AABBs(const RigidBody *bodies, AABB *aabb_output, uint32_t count){
+constexpr int BLOCK = MORTON_BLOCK_SIZE;//threads per block
+
+struct MergeMortonBounds {
+    __device__ AABB operator()(const AABB& a, const AABB& b) const {
+        AABB result;
+        result.min = vec3{
+            fminf(a.min.x, b.min.x), fminf(a.min.y, b.min.y), fminf(a.min.z, b.min.z)
+        };
+        result.max = vec3{
+            fmaxf(a.max.x, b.max.x), fmaxf(a.max.y, b.max.y), fmaxf(a.max.z, b.max.z)
+        };
+        return result;
+    }
+};
+
+using MortonBlockReduce = cub::BlockReduce<AABB, BLOCK>;
+
+__global__ void poses_to_AABBs(
+    const RigidBody* bodies, AABB* aabb_output, uint32_t count, AABB* partials
+) {
+    __shared__ MortonBlockReduce::TempStorage temp;
+
     const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= count) return;
+    AABB bounds;
 
-    const RigidBody &body = bodies[i];
-    const mat4 r = mat4::rotate(body.orientation);
-    const vec3 &h = body.halfExtents;
-    const vec3 &p = body.position;
+    if (i < count) {
+        const RigidBody& body = bodies[i];
+        const mat4 r = mat4::rotate(body.orientation);
+        const vec3& h = body.halfExtents;
+        const vec3& p = body.position;
 
-    const vec3 e{
-        fabsf(r[0])*h.x + fabsf(r[4])*h.y + fabsf(r[8])*h.z,
-        fabsf(r[1])*h.x + fabsf(r[5])*h.y + fabsf(r[9])*h.z,
-        fabsf(r[2])*h.x + fabsf(r[6])*h.y + fabsf(r[10])*h.z,
-    };
+        const vec3 e{
+            fabsf(r[0])*h.x + fabsf(r[4])*h.y + fabsf(r[8])*h.z,
+            fabsf(r[1])*h.x + fabsf(r[5])*h.y + fabsf(r[9])*h.z,
+            fabsf(r[2])*h.x + fabsf(r[6])*h.y + fabsf(r[10])*h.z,
+        };
 
-    aabb_output[i].min = vec3{p.x - e.x, p.y - e.y, p.z - e.z};
-    aabb_output[i].max = vec3{p.x + e.x, p.y + e.y, p.z + e.z};
+        aabb_output[i].min = p - e;
+        aabb_output[i].max = p + e;
+        bounds.min = p;
+        bounds.max = p;
+    }
+
+    // The partial buffer is optional for the whole launch.
+    if (partials != nullptr) {
+        const auto result = MortonBlockReduce(temp).Reduce(bounds, MergeMortonBounds{});
+        if (threadIdx.x == 0) partials[blockIdx.x] = result;
+    }
+}
+
+__global__ void finish_morton_bounds(
+    const AABB* partials, uint32_t count, AABB* output
+) {
+    __shared__ MortonBlockReduce::TempStorage temp;
+
+    AABB bounds;
+    for (uint32_t i = threadIdx.x; i < count; i += blockDim.x) {
+        bounds = MergeMortonBounds{}(bounds, partials[i]);
+    }
+
+    const auto result = MortonBlockReduce(temp).Reduce(bounds, MergeMortonBounds{});
+    if (threadIdx.x == 0) *output = result;
 }
 
 __device__ uint32_t quantize_axis(float center, float lo, float hi) {
@@ -47,18 +92,19 @@ __device__ uint32_t expandBits( uint32_t v)
     return v;
 }
 
-__global__ void compute_morton_keys(const AABB *aabbs, uint64_t *morton_keys_output, uint32_t count, vec3 worldMin, vec3 worldMax){
+__global__ void compute_morton_keys(const AABB *aabbs, uint64_t *morton_keys_output, uint32_t count, const AABB *bounds){
     const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
 
     const AABB &aabb = aabbs[i];
+    const AABB &mortonBounds = *bounds;
 
     vec3 center = 0.5f * (aabb.min + aabb.max);
 
     // quantize it
-    const uint32_t x = quantize_axis(center.x, worldMin.x, worldMax.x);
-    const uint32_t y = quantize_axis(center.y, worldMin.y, worldMax.y);
-    const uint32_t z = quantize_axis(center.z, worldMin.z, worldMax.z);
+    const uint32_t x = quantize_axis(center.x, mortonBounds.min.x, mortonBounds.max.x);
+    const uint32_t y = quantize_axis(center.y, mortonBounds.min.y, mortonBounds.max.y);
+    const uint32_t z = quantize_axis(center.z, mortonBounds.min.z, mortonBounds.max.z);
 
     uint32_t xx = expandBits((unsigned int)x);
     uint32_t yy = expandBits((unsigned int)y);
@@ -841,20 +887,23 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD, T
         deviceBodies, deviceStepBodies, n, dt);
     checkCudaErrors(cudaGetLastError());
 
-    //temporary world bounds for LBVH
-    const vec3 worldMin{-5.0f, -5.0f, -2.0f};
-    const vec3 worldMax{ 5.0f,  5.0f,  8.0f};
 
 
     //AABBs
     //	current poses -> object AABBs
-    poses_to_AABBs<<<blocks_per_grid, BLOCK>>>(deviceBodies, deviceAABBs, n);
+    poses_to_AABBs<<<blocks_per_grid, BLOCK>>>(
+        deviceBodies, deviceAABBs, n, devicePartialMortonBounds);
     checkCudaErrors(cudaGetLastError());
 
 
     //LBVH construction
     //	objects AABBs-> LBVH
-    compute_morton_keys<<<blocks_per_grid, BLOCK>>>(deviceAABBs, deviceMortonKeys, n, worldMin, worldMax); //AABBs -> morton keys
+    if (dynamicMortonBounds) {
+        finish_morton_bounds<<<1, BLOCK>>>(
+            devicePartialMortonBounds, blocks_per_grid, deviceMortonBounds);
+        checkCudaErrors(cudaGetLastError());
+    }
+    compute_morton_keys<<<blocks_per_grid, BLOCK>>>(deviceAABBs, deviceMortonKeys, n, deviceMortonBounds); //AABBs -> morton keys
     checkCudaErrors(cudaGetLastError());
 
     checkCudaErrors(cub::DeviceRadixSort::SortKeys(deviceSortTemp, sortTempBytes, deviceMortonKeys, deviceSortedMortonKeys, n)); // sort morton keys (id breaks ties)

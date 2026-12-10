@@ -3,6 +3,7 @@
 #include "Transform.hpp"
 #include <cstddef>
 
+inline constexpr int MORTON_BLOCK_SIZE = 128;
 
 struct RigidBody {
     vec3 position;
@@ -84,7 +85,9 @@ public:
     PhysicsSystem(const PhysicsSystem&) = delete;
     PhysicsSystem& operator=(const PhysicsSystem&) = delete;
 
-    void initialize(const RigidBody* bodies, const mat4* BODY_FROM_LOCALS, const mat4* BODY_FROM_LOCAL_NORMALS, size_t count);
+    void initialize(const RigidBody* bodies, const mat4* BODY_FROM_LOCALS,
+                    const mat4* BODY_FROM_LOCAL_NORMALS, size_t count,
+                    bool dynamic = true, const AABB* mortonBounds = nullptr);
 
     void AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
                Transform* output, float dt = 1.0f / 60.0f);
@@ -119,6 +122,10 @@ private:
     uint64_t* deviceIncidentPairs = nullptr;
     uint32_t* deviceColorBodies = nullptr;
 
+    //world bounds for LBVH
+    bool dynamicMortonBounds = true;
+    AABB *deviceMortonBounds = nullptr;
+    AABB *devicePartialMortonBounds = nullptr;
 
     mat4* device_BODY_FROM_LOCALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
     mat4* device_BODY_FROM_LOCAL_NORMALS = nullptr;//fixed when loaded,  used when mesh origin is not center of mass
