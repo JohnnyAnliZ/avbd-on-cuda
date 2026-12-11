@@ -89,6 +89,7 @@ struct RTG {
 		//run without a window, read events from stdin:
 		bool headless = false;
 		bool profile_frame = false;
+		bool profile_stacks = false;
 
 		//scene file to load from 
 		std::string scene_file =  "";

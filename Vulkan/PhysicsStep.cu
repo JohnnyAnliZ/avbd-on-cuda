@@ -1,6 +1,7 @@
 #include <PhysicsSystem.hpp>
 #include <CudaHelpers.hpp>
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <numeric>
 #include <stdexcept>
@@ -761,6 +762,7 @@ __device__ inline void solve_body(RigidBody* bodies, const AVBDStepBody* states,
 
 
 
+template<bool CountContacts>
 __global__ void mark_active_endpoints(
     const RigidBody* bodies, const CollisionPair* pairs,
     const ContactManifold* manifolds, uint8_t* masks, uint64_t count
@@ -768,9 +770,11 @@ __global__ void mark_active_endpoints(
     const uint64_t i = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= count) return;
     const CollisionPair pair = pairs[i];
-    masks[i] = manifolds[i].count == 0 ? 0 : uint8_t(
+    const uint32_t count_points = manifolds[i].count;
+    const uint8_t endpoints = count_points == 0 ? 0 : uint8_t(
         (bodies[pair.first].inverseMass > 0.0f ? 1 : 0) |
         (bodies[pair.second].inverseMass > 0.0f ? 2 : 0));
+    masks[i] = CountContacts ? uint8_t(endpoints | (count_points << 2)) : endpoints;
 }
 
 __global__ void solve_color(
@@ -811,12 +815,137 @@ __global__ void update_contact_forces(
     }
 }
 
+__device__ vec3 apply_inverse_inertia(const RigidBody& body, vec3 torque) {
+    if (body.inverseMass <= 0.0f) return {0, 0, 0};
+    const vec3 local = rotate(conjugate(body.orientation), torque);
+    return rotate(body.orientation, vec3{body.inverseInertia.x * local.x,
+        body.inverseInertia.y * local.y, body.inverseInertia.z * local.z});
+}
+
+__device__ vec3 point_velocity(const RigidBody& body, vec3 offset) {
+    if (body.inverseMass <= 0.0f) return {0, 0, 0};
+    return body.linearVelocity + cross(body.angularVelocity, offset);
+}
+
+__global__ void solve_friction_color(
+    RigidBody* bodies, const CollisionPair* pairs, const ContactManifold* manifolds,
+    const uint64_t* color_pairs, vec2 (*impulses)[ContactManifold::max_points],
+    uint64_t first, uint64_t count,
+    float friction_dt
+) {
+    const uint64_t lane = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (lane >= count) return;
+    const uint64_t slot = first + lane;
+    const uint64_t pair_index = color_pairs[slot];
+    const CollisionPair pair = pairs[pair_index];
+    RigidBody& a = bodies[pair.first];
+    RigidBody& b = bodies[pair.second];
+    const ContactManifold& manifold = manifolds[pair_index];
+    const vec3 normal = manifold.normal;
+    const vec3 axis = fabsf(normal.x) < 0.707107f ? vec3{1, 0, 0} : vec3{0, 1, 0};
+    const vec3 perpendicular = cross(normal, axis);
+    const vec3 u = rsqrtf(dot(perpendicular, perpendicular)) * perpendicular;
+    const vec3 v = cross(normal, u);
+    const float inverse_mass = a.inverseMass + b.inverseMass;
+
+    for (uint32_t p = 0; p < manifold.count; ++p) {
+        const Contact& contact = manifold.contacts[p];
+        const float limit = friction_dt * fmaxf(contact.lambda, 0.0f);
+        if (!(limit > 0.0f)) continue;
+        const vec3 ra = rotate(a.orientation, contact.localA);
+        const vec3 rb = rotate(b.orientation, contact.localB);
+        const vec3 relative = point_velocity(b, rb) - point_velocity(a, ra);
+
+        // The two tangent rows of J M^-1 J^T use angular Jacobians r × t.
+        const vec3 au = cross(ra, u), av = cross(ra, v);
+        const vec3 bu = cross(rb, u), bv = cross(rb, v);
+        const vec3 inverse_au = apply_inverse_inertia(a, au);
+        const vec3 inverse_av = apply_inverse_inertia(a, av);
+        const vec3 inverse_bu = apply_inverse_inertia(b, bu);
+        const vec3 inverse_bv = apply_inverse_inertia(b, bv);
+        const float kuu = inverse_mass + dot(au, inverse_au) + dot(bu, inverse_bu);
+        const float kuv = dot(au, inverse_av) + dot(bu, inverse_bv);
+        const float kvv = inverse_mass + dot(av, inverse_av) + dot(bv, inverse_bv);
+        const float determinant = kuu * kvv - kuv * kuv;
+        if (!(determinant > 0.0f) || !isfinite(determinant)) continue;
+
+        const float rhs_u = -dot(relative, u);
+        const float rhs_v = -dot(relative, v);
+        vec2& accumulated = impulses[slot][p];
+        float next_u = accumulated.x + (kvv * rhs_u - kuv * rhs_v) / determinant;
+        float next_v = accumulated.y + (kuu * rhs_v - kuv * rhs_u) / determinant;
+        const float length = hypotf(next_u, next_v);
+        if (!isfinite(length)) continue;
+        if (length > limit) {
+            const float scale = limit / length;
+            next_u *= scale;
+            next_v *= scale;
+        }
+        const float du = next_u - accumulated.x;
+        const float dv = next_v - accumulated.y;
+        accumulated.x = next_u;
+        accumulated.y = next_v;
+
+        const vec3 impulse = du * u + dv * v;
+        if (a.inverseMass > 0.0f) {
+            a.linearVelocity += -a.inverseMass * impulse;
+            a.angularVelocity += -du * inverse_au - dv * inverse_av;
+        }
+        if (b.inverseMass > 0.0f) {
+            b.linearVelocity += b.inverseMass * impulse;
+            b.angularVelocity += du * inverse_bu + dv * inverse_bv;
+        }
+    }
+}
+
 struct Schedule {
     std::vector<uint64_t> offsets;
     std::vector<uint64_t> incident;
     std::vector<uint32_t> bodies;
     std::vector<uint32_t> color_offsets;
 };
+
+struct FrictionSchedule {
+    std::vector<uint64_t> pairs;
+    std::vector<uint64_t> offsets;
+};
+
+FrictionSchedule build_friction_schedule(
+    uint32_t body_count, const std::vector<CollisionPair>& pairs,
+    const std::vector<uint8_t>& masks
+) {
+    // Each word stores 64 occupied colors per body. Allocate more only if needed.
+    std::vector<std::vector<uint64_t>> occupied(1, std::vector<uint64_t>(body_count));
+    std::vector<std::vector<uint64_t>> colors;
+    for (size_t i = 0; i < pairs.size(); ++i) {
+        const uint8_t dynamic = masks[i];
+        if (dynamic == 0) continue;
+        const auto [a, b] = pairs[i];
+        for (size_t word = 0; ; ++word) {
+            if (word == occupied.size()) occupied.emplace_back(body_count);
+            auto& entries = occupied[word];
+            const uint64_t used = ((dynamic & 1) ? entries[a] : 0)
+                | ((dynamic & 2) ? entries[b] : 0);
+            if (~used == 0) continue;
+            const int bit = std::countr_zero(~used);
+            const uint64_t flag = uint64_t{1} << bit;
+            if (dynamic & 1) entries[a] |= flag;
+            if (dynamic & 2) entries[b] |= flag;
+            const size_t color = 64 * word + bit;
+            if (color >= colors.size()) colors.resize(color + 1);
+            colors[color].push_back(i);
+            break;
+        }
+    }
+
+    FrictionSchedule result;
+    result.offsets.reserve(colors.size() + 1);
+    result.offsets.push_back(0);
+    for (const auto& color : colors) result.offsets.push_back(result.offsets.back() + color.size());
+    result.pairs.reserve(result.offsets.back());
+    for (const auto& color : colors) result.pairs.insert(result.pairs.end(), color.begin(), color.end());
+    return result;
+}
 
 using ProfileClock = std::chrono::steady_clock;
 using Milliseconds = std::chrono::duration<double, std::milli>;
@@ -877,7 +1006,8 @@ Schedule build_schedule(
 } // namespace avbd_step
 
 void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
-                             Transform* output, float dt, PhysicsStepTimings* timings) {
+                             Transform* output, float dt, PhysicsStepTimings* timings,
+                             bool count_contacts) {
     using avbd_step::ProfileClock;
     using avbd_step::Milliseconds;
     if (timings) *timings = {};
@@ -885,6 +1015,11 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
     if (!(dt > 0.0f) || !std::isfinite(dt)) {
         throw std::invalid_argument("Physics timestep must be positive and finite");
     }
+    if (timings) {
+        if (!profileStart) checkCudaErrors(cudaEventCreate(&profileStart));
+        if (!profileEnd) checkCudaErrors(cudaEventCreate(&profileEnd));
+    }
+    count_contacts = count_contacts && timings;
     const int n = static_cast<int>(bodyCount);
     const auto broad_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
 
@@ -934,21 +1069,33 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
     uint64_t pairCount = 0;
     if (n > 1) {
         checkCudaErrors(cudaMemsetAsync(deviceCollisionCount_ptr, 0, sizeof(pairCount)));
+        if (timings) checkCudaErrors(cudaEventRecord(profileStart));
         findPotentialCollisions<<<blocks_per_grid, BLOCK>>>(
             cp_list, deviceCollisionCount_ptr, maxCollisionCount, nodes,
             deviceSortedMortonKeys, n);
         checkCudaErrors(cudaGetLastError());
+        if (timings) checkCudaErrors(cudaEventRecord(profileEnd));
 
         checkCudaErrors(cudaMemcpy(
             &pairCount, deviceCollisionCount_ptr, sizeof(pairCount),
             cudaMemcpyDeviceToHost));
     }
 
-    if (pairCount > maxCollisionCount) {
-        throw std::runtime_error("Broad-phase collision pair buffer overflow");
-    }
     const auto phase_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
-    if (timings) timings->broad_phase_ms = Milliseconds(phase_start - broad_start).count();
+    if (timings) {
+        timings->candidate_pairs = pairCount;
+        timings->broad_phase_ms = Milliseconds(phase_start - broad_start).count();
+        if (n > 1) {
+            float traversal_ms = 0.0f;
+            checkCudaErrors(cudaEventElapsedTime(&traversal_ms, profileStart, profileEnd));
+            timings->traversal_ms = traversal_ms;
+        }
+    }
+    if (pairCount > maxCollisionCount) {
+        throw std::runtime_error("Broad-phase collision pair buffer overflow: "
+            + std::to_string(pairCount) + " pairs exceed capacity " + std::to_string(maxCollisionCount));
+    }
+    avbd_step::FrictionSchedule friction_schedule;
     if (pairCount > 0) {
         const auto pairBlocks = static_cast<unsigned int>((pairCount - 1) / BLOCK + 1);
 
@@ -958,8 +1105,13 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
             deviceBodies, cp_list, deviceSATResults, deviceManifolds, pairCount);
         checkCudaErrors(cudaGetLastError());
 
-        avbd_step::mark_active_endpoints<<<pairBlocks, BLOCK>>>(
-            deviceBodies, cp_list, deviceManifolds, deviceContactMasks, pairCount);
+        if (count_contacts) {
+            avbd_step::mark_active_endpoints<true><<<pairBlocks, BLOCK>>>(
+                deviceBodies, cp_list, deviceManifolds, deviceContactMasks, pairCount);
+        } else {
+            avbd_step::mark_active_endpoints<false><<<pairBlocks, BLOCK>>>(
+                deviceBodies, cp_list, deviceManifolds, deviceContactMasks, pairCount);
+        }
         checkCudaErrors(cudaGetLastError());
 
         std::vector<CollisionPair> host_pairs(static_cast<size_t>(pairCount));
@@ -968,6 +1120,15 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
             host_pairs.size() * sizeof(CollisionPair), cudaMemcpyDeviceToHost));
         checkCudaErrors(cudaMemcpy(host_masks.data(), deviceContactMasks,
             host_masks.size() * sizeof(uint8_t), cudaMemcpyDeviceToHost));
+
+        if (count_contacts) {
+            for (uint8_t& mask : host_masks) {
+                const uint8_t points = mask >> 2;
+                timings->active_manifolds += points != 0;
+                timings->contact_points += points;
+                mask &= 3;
+            }
+        }
 
         const auto schedule_start = timings ? ProfileClock::now() : ProfileClock::time_point{};
         if (timings) timings->contacts_and_download_ms = Milliseconds(schedule_start - phase_start).count();
@@ -983,7 +1144,27 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
                 schedule.bodies.size() * sizeof(uint32_t), cudaMemcpyHostToDevice));
             if (timings) timings->schedule_upload_ms = Milliseconds(ProfileClock::now() - upload_start).count();
 
-            constexpr int iterations = 12;
+            if (frictionCoefficient > 0.0f) {
+                const auto start = timings ? ProfileClock::now() : ProfileClock::time_point{};
+                friction_schedule = avbd_step::build_friction_schedule(uint32_t(n), host_pairs, host_masks);
+                if (friction_schedule.pairs.size() > frictionCapacity) {
+                    const size_t capacity = std::max(friction_schedule.pairs.size(),
+                        std::min(size_t(maxCollisionCount), 2 * frictionCapacity));
+                    frictionCapacity = 0;
+                    checkCudaErrors(cudaFree(deviceFrictionPairs));
+                    deviceFrictionPairs = nullptr;
+                    checkCudaErrors(cudaFree(deviceFrictionImpulses));
+                    deviceFrictionImpulses = nullptr;
+                    checkCudaErrors(cudaMalloc(&deviceFrictionPairs, capacity * sizeof(*deviceFrictionPairs)));
+                    checkCudaErrors(cudaMalloc(&deviceFrictionImpulses, capacity * sizeof(*deviceFrictionImpulses)));
+                    frictionCapacity = capacity;
+                }
+                checkCudaErrors(cudaMemcpy(deviceFrictionPairs, friction_schedule.pairs.data(),
+                    friction_schedule.pairs.size() * sizeof(*deviceFrictionPairs), cudaMemcpyHostToDevice));
+                if (timings) timings->friction_schedule_ms = Milliseconds(ProfileClock::now() - start).count();
+            }
+
+            constexpr int iterations = 6;
             for (int iteration = 0; iteration < iterations; ++iteration) {
                 for (size_t color = 1; color < schedule.color_offsets.size(); ++color) {
                     const uint32_t first = schedule.color_offsets[color - 1];
@@ -1006,6 +1187,25 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
         deviceBodies, deviceStepBodies, n, dt);
     checkCudaErrors(cudaGetLastError());
 
+    if (!friction_schedule.pairs.empty()) {
+        if (timings) checkCudaErrors(cudaEventRecord(profileStart));
+        checkCudaErrors(cudaMemsetAsync(deviceFrictionImpulses, 0,
+            friction_schedule.pairs.size() * sizeof(*deviceFrictionImpulses)));
+        constexpr int friction_sweeps = 4;
+        for (int sweep = 0; sweep < friction_sweeps; ++sweep) {
+            for (size_t color = 1; color < friction_schedule.offsets.size(); ++color) {
+                const uint64_t first = friction_schedule.offsets[color - 1];
+                const uint64_t count = friction_schedule.offsets[color] - first;
+                const auto blocks = static_cast<unsigned int>((count - 1) / BLOCK + 1);
+                avbd_step::solve_friction_color<<<blocks, BLOCK>>>(
+                    deviceBodies, cp_list, deviceManifolds, deviceFrictionPairs,
+                    deviceFrictionImpulses, first, count, frictionCoefficient * dt);
+                checkCudaErrors(cudaGetLastError());
+            }
+        }
+        if (timings) checkCudaErrors(cudaEventRecord(profileEnd));
+    }
+
     //Output
     //  Write new bodies as Transforms for Vulkan vertex shader to read
     build_render_transforms<<<blocks_per_grid, BLOCK>>>(
@@ -1018,4 +1218,9 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
     
     checkCudaErrors(cudaGetLastError());             // Check the launch.
     checkCudaErrors(cudaStreamSynchronize(nullptr)); // Check execution and flush printf.
+    if (timings && !friction_schedule.pairs.empty()) {
+        float solve_ms = 0.0f;
+        checkCudaErrors(cudaEventElapsedTime(&solve_ms, profileStart, profileEnd));
+        timings->friction_solve_ms = solve_ms;
+    }
 }

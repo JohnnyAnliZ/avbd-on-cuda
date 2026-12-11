@@ -1,0 +1,59 @@
+Selected physical device 'NVIDIA GeForce RTX 3060'.
+GPU Device 0: "NVIDIA GeForce RTX 3060" with compute capability 8.6
+
+created render pass pipelines
+LOADING SCENE
+loading camera: Camera
+loading mesh: Cube
+bytes per block: 4texels_per_block: 1
+size: 65536 target size: 65536
+bytes per block: 4texels_per_block: 1
+size: 262144 target size: 262144
+bytes per block: 16texels_per_block: 1
+size: 96 target size: 96
+bytes per block: 16texels_per_block: 1
+size: 96 target size: 96
+bytes per block: 4texels_per_block: 1
+size: 4 target size: 4
+texture descriptor pool has max count3
+loading material pbr:glossy
+bytes per block: 16texels_per_block: 1
+size: 16 target size: 16
+made normal map yipee
+bytes per block: 4texels_per_block: 1
+size: 4 target size: 4
+bytes per block: 16texels_per_block: 1
+size: 16 target size: 16
+bytes per block: 16texels_per_block: 1
+size: 16 target size: 16
+making pbr material with loaded texture ONE_OFF_BRDF_LUT
+making pbr material with loaded texture ONE_OFF_LAMBERTIAN_LUT
+making pbr material with loaded texture ONE_OFF_ENVIRONMENT
+making descriptor set
+INITIALIZING shadows
+created shadow pass pipeline
+total shadow map size is: 4194304
+shadow atlas total size is: 4096
+finished loading stuff
+allocating the buffer for 1scene_system.lights
+allocating the buffer for 1scene_system.lights
+Physics average (ms over 60 steps): prediction_and_broad_phase=6.31638 contacts_and_download=0.433342 schedule=0.811853 cpu_coloring_within_schedule=0.326103 schedule_upload_calls=0.12298
+Frame average (ms over 60 frames): total=20.0826 physics=11.2484 workspace_fence=0.00579667 headless_image_fence=0.000845
+Physics average (ms over 60 steps): prediction_and_broad_phase=16.9461 contacts_and_download=1.4505 schedule=2.51784 cpu_coloring_within_schedule=1.11471 schedule_upload_calls=0.185917
+Frame average (ms over 60 frames): total=37.4995 physics=28.2855 workspace_fence=0.00654167 headless_image_fence=0.0009
+Physics average (ms over 60 steps): prediction_and_broad_phase=20.606 contacts_and_download=1.47639 schedule=2.44102 cpu_coloring_within_schedule=1.09245 schedule_upload_calls=0.174683
+Frame average (ms over 60 frames): total=40.9091 physics=31.5276 workspace_fence=0.00664 headless_image_fence=0.000891667
+Physics average (ms over 60 steps): prediction_and_broad_phase=25.9123 contacts_and_download=1.6687 schedule=3.03596 cpu_coloring_within_schedule=1.30749 schedule_upload_calls=0.205297
+Frame average (ms over 60 frames): total=48.5769 physics=39.0937 workspace_fence=0.007015 headless_image_fence=0.000891667
+Physics average (ms over 60 steps): prediction_and_broad_phase=28.0093 contacts_and_download=1.81111 schedule=3.21089 cpu_coloring_within_schedule=1.35736 schedule_upload_calls=0.214507
+Frame average (ms over 60 frames): total=52.1867 physics=42.4481 workspace_fence=0.00734333 headless_image_fence=0.00106333
+Physics average (ms over 60 steps): prediction_and_broad_phase=28.4478 contacts_and_download=1.78337 schedule=3.22907 cpu_coloring_within_schedule=1.35549 schedule_upload_calls=0.215932
+Frame average (ms over 60 frames): total=52.6305 physics=43.1673 workspace_fence=0.006725 headless_image_fence=0.00089
+Physics average (ms over 60 steps): prediction_and_broad_phase=28.5669 contacts_and_download=1.74957 schedule=3.20955 cpu_coloring_within_schedule=1.33325 schedule_upload_calls=0.217977
+Frame average (ms over 60 frames): total=52.5044 physics=43.1382 workspace_fence=0.00676667 headless_image_fence=0.000868333
+Physics average (ms over 60 steps): prediction_and_broad_phase=28.7773 contacts_and_download=1.65973 schedule=3.15003 cpu_coloring_within_schedule=1.30073 schedule_upload_calls=0.2098
+Frame average (ms over 60 frames): total=52.424 physics=42.9433 workspace_fence=0.007435 headless_image_fence=0.000861667
+Physics average (ms over 60 steps): prediction_and_broad_phase=28.3978 contacts_and_download=1.51701 schedule=2.8998 cpu_coloring_within_schedule=1.21211 schedule_upload_calls=0.201237
+Frame average (ms over 60 frames): total=50.6021 physics=41.7614 workspace_fence=0.006295 headless_image_fence=0.000888333
+Physics average (ms over 60 steps): prediction_and_broad_phase=28.4547 contacts_and_download=1.47011 schedule=2.72791 cpu_coloring_within_schedule=1.13239 schedule_upload_calls=0.2015
+Frame average (ms over 60 frames): total=50.2766 physics=41.2951 workspace_fence=0.00614167 headless_image_fence=0.000856667

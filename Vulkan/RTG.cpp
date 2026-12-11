@@ -58,6 +58,9 @@ void RTG::Configuration::parse(int argc, char **argv) {
 			headless = true;
 		} else if (arg == "--profile-frame") {
 			profile_frame = true;
+		} else if (arg == "--profile-stacks") {
+			profile_frame = true;
+			profile_stacks = true;
 		} else if (arg == "--nocull"){
 			cull = false;
 		}else if(arg == "--scene"){
@@ -93,6 +96,7 @@ void RTG::Configuration::usage(std::function< void(const char *, const char *) >
 	callback("--drawing-size <w> <h>", "Set the size of the surface to draw to.");
 	callback("--headless", "Don't create a window; read events from stdin.");
 	callback("--profile-frame", "Report average frame and physics timings every 60 frames.");
+	callback("--profile-stacks", "Also report active contact manifolds and contact point counts.");
 	callback("--nocull", "Disable culling, could be good for shadow stuff, eg. shadows from objects outside the frustum");
 }
 

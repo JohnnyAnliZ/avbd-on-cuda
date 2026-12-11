@@ -3,6 +3,7 @@
 
 #include <cuda_runtime.h>
 #include <cub/device/device_radix_sort.cuh>
+#include <cmath>
 #include <stdexcept>
 
 uint32_t cp_list_size_heuristic(uint32_t bodies){
@@ -20,7 +21,8 @@ void PhysicsSystem::initialize(
     const mat4* BODY_FROM_LOCAL_NORMALS,
     size_t count,
     bool dynamic,
-    const AABB* mortonBounds
+    const AABB* mortonBounds,
+    float friction
 ) {
     if (deviceBodies != nullptr) {
         throw std::runtime_error("Physics already initialized");
@@ -29,6 +31,10 @@ void PhysicsSystem::initialize(
     if (!dynamic && mortonBounds == nullptr) {
         throw std::invalid_argument("Fixed Morton bounds are required");
     }
+    if (!std::isfinite(friction) || friction < 0.0f) {
+        throw std::invalid_argument("Friction must be finite and nonnegative");
+    }
+    frictionCoefficient = friction;
 
     maxCollisionCount = cp_list_size_heuristic(count);
 
@@ -85,6 +91,10 @@ void PhysicsSystem::initialize(
 }
 
 PhysicsSystem::~PhysicsSystem() {
+    if (profileEnd) cudaEventDestroy(profileEnd);
+    if (profileStart) cudaEventDestroy(profileStart);
+    cudaFree(deviceFrictionImpulses);
+    cudaFree(deviceFrictionPairs);
     cudaFree(deviceIncidentPairs);
     cudaFree(deviceContactMasks);
     cudaFree(deviceManifolds);
@@ -105,4 +115,12 @@ PhysicsSystem::~PhysicsSystem() {
     cudaFree(device_BODY_FROM_LOCALS);
     cudaFree(deviceStepBodies);
     cudaFree(deviceBodies);
+}
+
+void PhysicsSystem::read_bodies(std::vector<RigidBody>& bodies) const {
+    bodies.resize(bodyCount);
+    if (bodyCount != 0) {
+        checkCudaErrors(cudaMemcpy(bodies.data(), deviceBodies,
+            bodyCount * sizeof(RigidBody), cudaMemcpyDeviceToHost));
+    }
 }

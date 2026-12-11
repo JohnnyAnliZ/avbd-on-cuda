@@ -1,0 +1,7 @@
+Sliding box, 120 steps at 1/60 s
+  mu=0   max horizontal speed=2.99998 m/s, max drift=5.99999 m
+  mu=0.6 max horizontal speed=8.21475e-09 m/s, max drift=0.844451 m
+Three-box stack, 240 steps at 1/60 s
+  mu=0   max horizontal speed=1.98011 m/s, max drift=3.68142 m
+  mu=0.6 max horizontal speed=0.275975 m/s, max drift=0.586775 m
+Static floor position, orientation, and velocities stayed fixed at every step.

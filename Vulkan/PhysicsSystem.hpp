@@ -2,6 +2,9 @@
 #include "mat4.hpp"
 #include "Transform.hpp"
 #include <cstddef>
+#include <vector>
+
+struct CUevent_st;
 
 inline constexpr int MORTON_BLOCK_SIZE = 128;
 
@@ -24,10 +27,16 @@ struct PhysicsInput {
 
 struct PhysicsStepTimings {
     double broad_phase_ms = 0.0;
+    double traversal_ms = 0.0;
     double contacts_and_download_ms = 0.0;
     double schedule_ms = 0.0;
     double coloring_ms = 0.0;
     double schedule_upload_ms = 0.0;
+    double friction_schedule_ms = 0.0;
+    double friction_solve_ms = 0.0;
+    uint64_t candidate_pairs = 0;
+    uint64_t active_manifolds = 0;
+    uint64_t contact_points = 0;
 };
 
 struct BVHNode {
@@ -62,9 +71,10 @@ struct Contact {
 };
 
 struct ContactManifold {
+    static constexpr uint32_t max_points = 8;
     uint32_t count;
     vec3 normal;
-    Contact contacts[8];
+    Contact contacts[max_points];
 };
 
 struct ContactBox {
@@ -95,11 +105,14 @@ public:
 
     void initialize(const RigidBody* bodies, const mat4* BODY_FROM_LOCALS,
                     const mat4* BODY_FROM_LOCAL_NORMALS, size_t count,
-                    bool dynamic = true, const AABB* mortonBounds = nullptr);
+                    bool dynamic = true, const AABB* mortonBounds = nullptr,
+                    float friction = 0.0f);
 
     void AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
                Transform* output, float dt = 1.0f / 60.0f,
-               PhysicsStepTimings* timings = nullptr);
+               PhysicsStepTimings* timings = nullptr, bool count_contacts = false);
+
+    void read_bodies(std::vector<RigidBody>& bodies) const;
 
 private:
     RigidBody* deviceBodies = nullptr;      //buffer of RigidBody types, computed and uploaded once. Kept track of on GPU for physics calculations
@@ -130,6 +143,14 @@ private:
     uint64_t* deviceContactOffsets = nullptr;
     uint64_t* deviceIncidentPairs = nullptr;
     uint32_t* deviceColorBodies = nullptr;
+
+    float frictionCoefficient = 0.0f;
+    size_t frictionCapacity = 0;
+    uint64_t* deviceFrictionPairs = nullptr;
+    vec2 (*deviceFrictionImpulses)[ContactManifold::max_points] = nullptr;
+
+    CUevent_st* profileStart = nullptr;
+    CUevent_st* profileEnd = nullptr;
 
     //world bounds for LBVH
     bool dynamicMortonBounds = true;

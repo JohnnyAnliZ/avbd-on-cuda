@@ -99,4 +99,6 @@ struct AVBD : RTG::Application {
 private:
 	PhysicsStepTimings physics_timing_total;
 	uint32_t physics_timing_steps = 0;
+
+	void report_physics_step(const PhysicsStepTimings& timings);
 };

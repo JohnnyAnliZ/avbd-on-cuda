@@ -266,6 +266,41 @@ void AVBD::destroy_framebuffers()
 	rtg.helpers.destroy_image(std::move(swapchain_depth_image));
 }
 
+void AVBD::report_physics_step(const PhysicsStepTimings& timings) {
+	physics_timing_total.broad_phase_ms += timings.broad_phase_ms;
+	physics_timing_total.traversal_ms += timings.traversal_ms;
+	physics_timing_total.contacts_and_download_ms += timings.contacts_and_download_ms;
+	physics_timing_total.schedule_ms += timings.schedule_ms;
+	physics_timing_total.coloring_ms += timings.coloring_ms;
+	physics_timing_total.schedule_upload_ms += timings.schedule_upload_ms;
+	physics_timing_total.friction_schedule_ms += timings.friction_schedule_ms;
+	physics_timing_total.friction_solve_ms += timings.friction_solve_ms;
+	physics_timing_total.candidate_pairs += timings.candidate_pairs;
+	physics_timing_total.active_manifolds += timings.active_manifolds;
+	physics_timing_total.contact_points += timings.contact_points;
+	if (++physics_timing_steps != 60) return;
+
+	const double steps = physics_timing_steps;
+	std::cout << "Physics average (ms over " << physics_timing_steps << " steps): prediction_and_broad_phase="
+		<< physics_timing_total.broad_phase_ms / steps
+		<< " traversal=" << physics_timing_total.traversal_ms / steps
+		<< " candidate_pairs=" << static_cast<double>(physics_timing_total.candidate_pairs) / steps
+		<< " contacts_and_download=" << physics_timing_total.contacts_and_download_ms / steps
+		<< " schedule=" << physics_timing_total.schedule_ms / steps
+		<< " cpu_coloring_within_schedule=" << physics_timing_total.coloring_ms / steps
+		<< " schedule_upload_calls=" << physics_timing_total.schedule_upload_ms / steps
+		<< " mu=" << scene72.scene.friction
+		<< " friction_schedule=" << physics_timing_total.friction_schedule_ms / steps
+		<< " friction_solve=" << physics_timing_total.friction_solve_ms / steps << std::endl;
+	if (rtg.configuration.profile_stacks) {
+		std::cout << "Stacks average (over " << physics_timing_steps << " steps): active_manifolds="
+			<< static_cast<double>(physics_timing_total.active_manifolds) / steps
+			<< " contact_points=" << static_cast<double>(physics_timing_total.contact_points) / steps << std::endl;
+	}
+	physics_timing_total = {};
+	physics_timing_steps = 0;
+}
+
 void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 {
 	// assert that parameters are valid:
@@ -302,24 +337,11 @@ void AVBD::render(RTG &rtg_, RTG::RenderParams const &render_params)
 			scene_system.CLIP_FROM_WORLD, 
 			workspace.Physics_Transforms_cuda_ptr, 
 			1.0f / 60.0f,
-			render_params.physics_ms ? &timings : nullptr);
+			render_params.physics_ms ? &timings : nullptr,
+			rtg.configuration.profile_stacks);
 		if (render_params.physics_ms) {
 			*render_params.physics_ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-			physics_timing_total.broad_phase_ms += timings.broad_phase_ms;
-			physics_timing_total.contacts_and_download_ms += timings.contacts_and_download_ms;
-			physics_timing_total.schedule_ms += timings.schedule_ms;
-			physics_timing_total.coloring_ms += timings.coloring_ms;
-			physics_timing_total.schedule_upload_ms += timings.schedule_upload_ms;
-			if (++physics_timing_steps == 60) {
-				std::cout << "Physics average (ms over " << physics_timing_steps << " steps): prediction_and_broad_phase="
-					<< physics_timing_total.broad_phase_ms / physics_timing_steps
-					<< " contacts_and_download=" << physics_timing_total.contacts_and_download_ms / physics_timing_steps
-					<< " schedule=" << physics_timing_total.schedule_ms / physics_timing_steps
-					<< " cpu_coloring_within_schedule=" << physics_timing_total.coloring_ms / physics_timing_steps
-					<< " schedule_upload_calls=" << physics_timing_total.schedule_upload_ms / physics_timing_steps << std::endl;
-				physics_timing_total = {};
-				physics_timing_steps = 0;
-			}
+			report_physics_step(timings);
 		}
 
 		cudaExternalSemaphoreSignalParams params{};

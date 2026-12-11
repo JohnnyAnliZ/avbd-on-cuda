@@ -19,15 +19,17 @@ def grid_offset(index, width, step):
     return (index - (width - 1) / 2) * step
 
 
-def stack_layout(count, edge, height):
+def stack_layout(count, edge, height, *, no_gaps=False):
     columns = math.ceil(count / height)
     width = math.ceil(math.sqrt(columns))
+    level_spacing = 1.0 if no_gaps else 1.015
+    floor_clearance = 0.0 if no_gaps else 0.03
     for index in range(count):
         column, level = divmod(index, height)
         yield (
             grid_offset(column % width, width, 2.5 * edge),
             grid_offset(column // width, width, 2.5 * edge),
-            edge * (0.5 + 1.015 * level) + 0.03,
+            edge * (0.5 + level_spacing * level) + floor_clearance,
         ), IDENTITY
 
 
@@ -104,7 +106,7 @@ def configure_view(nodes, roots, records, center, radius, shadows):
         raise ValueError("Template needs a root node with a perspective camera.")
 
 
-def build_scene(template, layout, edge, shadows, dynamic_bounds=True):
+def build_scene(template, layout, edge, shadows, dynamic_bounds=True, friction=0.0):
     version, *records = template
     if version != "s72-v2":
         raise ValueError("Expected an s72-v2 template.")
@@ -144,6 +146,7 @@ def build_scene(template, layout, edge, shadows, dynamic_bounds=True):
             "mesh": cube["mesh"], "rigidBody": True, "mass": cube.get("mass", 1.0),
         })
     scene["roots"] = roots + [body["name"] for body in bodies]
+    scene["friction"] = friction
     scene["mortonBounds"] = {
         "min": [math.floor(min(xs) - 3 * edge), math.floor(min(ys) - 3 * edge), -2],
         "max": [math.ceil(max(xs) + 3 * edge), math.ceil(max(ys) + 3 * edge),
@@ -162,8 +165,11 @@ def main():
     parser.add_argument("--count", type=int, default=256, help="Number of dynamic cubes.")
     parser.add_argument("--edge", type=float, default=0.75, help="Cube side length.")
     parser.add_argument("--stack-height", type=int, default=8)
+    parser.add_argument("--no-gaps", action="store_true",
+                        help="Start stacks with touching box faces and the bottom box on the floor.")
     parser.add_argument("--seed", type=int, default=418)
     parser.add_argument("--shadows", type=int, default=1024, help="Shadow-map width, or 0.")
+    parser.add_argument("--friction", type=float, help="Coulomb coefficient (default: 0.6 for stacks, else 0).")
     parser.add_argument("--dynamic-bounds", choices=("on", "off"),
                         help="Recompute Morton bounds each step (default: on). "
                              "An explicit choice adds a mode suffix to the output name.")
@@ -172,9 +178,14 @@ def main():
         parser.error("Count, stack height, and cube edge length must be positive.")
     if args.shadows < 0 or (args.shadows & (args.shadows - 1)):
         parser.error("Shadow-map width must be 0 or a power of two.")
+    friction = args.friction if args.friction is not None else (0.6 if args.layout == "stacks" else 0.0)
+    if not math.isfinite(friction) or friction < 0:
+        parser.error("Friction must be finite and nonnegative.")
+    if args.no_gaps and args.layout != "stacks":
+        parser.error("--no-gaps requires the stacks layout.")
 
     if args.layout == "stacks":
-        layout = stack_layout(args.count, args.edge, args.stack_height)
+        layout = stack_layout(args.count, args.edge, args.stack_height, no_gaps=args.no_gaps)
     elif args.layout == "pile":
         layout = pile_layout(args.count, args.edge, args.seed)
     else:
@@ -184,10 +195,14 @@ def main():
     suffix = ""
     if args.dynamic_bounds is not None:
         suffix = "_dynamic" if dynamic_bounds else "_fixed"
+    if args.friction is not None:
+        suffix += f"_mu{friction}".replace(".", "p")
+    if args.no_gaps:
+        suffix += "_no_gaps"
     output = args.template.with_name(f"avbd_{args.layout}_{args.count}{suffix}.s72")
     try:
         template = json.loads(args.template.read_text(encoding="utf-8-sig"))
-        result = build_scene(template, layout, args.edge, args.shadows, dynamic_bounds)
+        result = build_scene(template, layout, args.edge, args.shadows, dynamic_bounds, friction)
         with output.open("x", encoding="utf-8") as stream:
             # One object per line keeps large generated scenes easy to inspect.
             stream.write("[\n")

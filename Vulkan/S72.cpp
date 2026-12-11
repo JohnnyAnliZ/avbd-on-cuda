@@ -330,6 +330,13 @@ S72 S72::load(std::string const &scene_file) {
 				object.erase(f);
 			}
 
+			if (object.contains("friction")) {
+				scene.friction = extract_float(&object, "friction", "Scene \"" + name + "\"'s friction");
+				if (!std::isfinite(scene.friction) || scene.friction < 0.0f) {
+					throw std::runtime_error("Scene \"" + name + "\"'s friction must be finite and nonnegative.");
+				}
+			}
+
 			// "mortonBounds" is optional:
 			if (auto f = object.find("mortonBounds"); f != object.end()) {
 				const std::string what = "Scene \"" + name + "\"'s mortonBounds";

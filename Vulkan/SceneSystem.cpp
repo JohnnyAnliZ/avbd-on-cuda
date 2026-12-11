@@ -376,7 +376,7 @@ void SceneSystem::load_scene() {
 		}
 		physics_system.initialize(rigid_bodies.data(), body_from_locals.data(),
 			body_from_local_normals.data(), rigid_bodies.size(), dynamic_bounds,
-			dynamic_bounds ? nullptr : &morton_bounds);
+			dynamic_bounds ? nullptr : &morton_bounds, scene72.scene.friction);
 	}
 }
 

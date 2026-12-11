@@ -89,6 +89,7 @@ struct S72 {
 		};
 		
 		std::optional<MortonBoundsSettings> mortonBounds;
+		float friction = 0.0f;
 	};
 	Scene scene;
 
