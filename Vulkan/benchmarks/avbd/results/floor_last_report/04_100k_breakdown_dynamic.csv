@@ -1,0 +1,8 @@
+scope,label,mean_ms
+GPU kernel duration,Traversal,0.84159685
+GPU kernel duration,Normal solve,5.074888455555556
+GPU kernel duration,Friction solve,2.258265672222222
+GPU kernel duration,Other kernels,2.1871396888888888
+CPU wall time,AVBD_step NVTX range,18.012880711111112
+CPU wall time,Normal schedule timer,3.9068533333333333
+CPU wall time,Friction schedule timer,2.049456666666667

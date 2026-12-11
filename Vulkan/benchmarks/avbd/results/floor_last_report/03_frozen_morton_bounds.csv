@@ -1,0 +1,2 @@
+simulation_step,dynamic_boxes,unordered_pairs,matched,floor_last,threads_per_block,timed_launches_per_mode,fixed_mean_ms,dynamic_mean_ms,fixed_median_ms,dynamic_median_ms
+480,100000,314036,true,true,256,80,5.55679,0.949441,4.9025,0.84736
