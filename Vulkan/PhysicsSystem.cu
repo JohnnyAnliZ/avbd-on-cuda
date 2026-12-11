@@ -36,6 +36,18 @@ void PhysicsSystem::initialize(
     }
     frictionCoefficient = friction;
 
+    // A lone static collider can be queried by every other body without
+    // doing its own traversal. Keep the ordinary ordering for multiple statics.
+    if (count > 1) {
+        for (size_t i = 0; i < count; ++i) {
+            if (bodies[i].inverseMass != 0.0f) continue;
+            if (lastMortonBody != UINT32_MAX) {
+                lastMortonBody = UINT32_MAX;
+                break;
+            }
+            lastMortonBody = static_cast<uint32_t>(i);
+        }
+    }
     maxCollisionCount = cp_list_size_heuristic(count);
 
     // Body state and render data.

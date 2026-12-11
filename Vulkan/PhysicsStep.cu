@@ -94,9 +94,18 @@ __device__ uint32_t expandBits( uint32_t v)
     return v;
 }
 
-__global__ void compute_morton_keys(const AABB *aabbs, uint64_t *morton_keys_output, uint32_t count, const AABB *bounds){
+__global__ void compute_morton_keys(const AABB *aabbs, uint64_t *morton_keys_output,
+                                    uint32_t count, const AABB *bounds,
+                                    uint32_t last_body = UINT32_MAX) {
     const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
+
+    if (i == last_body) {
+        // Ordinary Morton codes use 30 bits above the 32-bit body ID.
+        // The reserved high bit makes this body the root's lone right leaf.
+        morton_keys_output[i] = (uint64_t{1} << 63) | i;
+        return;
+    }
 
     const AABB &aabb = aabbs[i];
     const AABB &mortonBounds = *bounds;
@@ -1051,7 +1060,8 @@ void PhysicsSystem::AVBD_step(PhysicsInput input, const mat4& CLIP_FROM_WORLD,
             devicePartialMortonBounds, blocks_per_grid, deviceMortonBounds);
         checkCudaErrors(cudaGetLastError());
     }
-    compute_morton_keys<<<blocks_per_grid, BLOCK>>>(deviceAABBs, deviceMortonKeys, n, deviceMortonBounds); //AABBs -> morton keys
+    compute_morton_keys<<<blocks_per_grid, BLOCK>>>(
+        deviceAABBs, deviceMortonKeys, n, deviceMortonBounds, lastMortonBody);
     checkCudaErrors(cudaGetLastError());
 
     checkCudaErrors(cub::DeviceRadixSort::SortKeys(deviceSortTemp, sortTempBytes, deviceMortonKeys, deviceSortedMortonKeys, n)); // sort morton keys (id breaks ties)

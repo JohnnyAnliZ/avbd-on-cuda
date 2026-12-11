@@ -73,6 +73,32 @@ The sweep used the first μ = 0 run at each size and steps 421–600 throughout.
 
 A separate 600-step run used `--profile-frame` on the original fixed-bounds scene with μ = 0. Candidates rose from 55,490 in steps 1–60 to 250,647 in steps 241–300 while traversal rose from 5.63 to 26.50 ms. Candidates then fell to 200,612 in steps 541–600, while traversal held at 27.07 ms. The number of emitted overlaps explains only part of the traversal cost. The A/B baseline also showed fewer active contacts and increasing numbers of boxes outside or below the platform as its candidate count fell. [Candidate and traversal CSV](results/candidates_60k_fixed.csv) · [Raw profile](results/candidates_60k_fixed.log)
 
+## Frozen-snapshot subtree pruning
+
+On the RTX 3060, the 10,000- and 100,000-box fixed-bounds scenes ran for 480 physics steps at 1/60 s with friction disabled. For each scene, the benchmark froze the resulting poses and built one LBVH. All four traversal configurations shared its AABBs, Morton order, and hierarchy. The original kernel and node layout came from commit `075efd7`. The pruned version came from `24bf886`.
+
+Each configuration ran 12 warm-up launches and 80 measured launches in interleaved order. CUDA events enclosed traversal alone. For each snapshot, the benchmark downloaded the candidate pairs, sorted the full lists by body IDs, and compared them element by element across all four configurations. The lists matched exactly. [Timing CSV](results/traversal_pruning_block_sweep.csv)
+
+| Dynamic boxes | Threads per block | Candidate pairs | Before pruning (ms) | After pruning (ms) | Saved (ms) | Speedup |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 128 | 15,614 | 3.8376 | 1.0460 | 2.7916 | 3.67× |
+| 10,000 | 256 | 15,614 | 3.8472 | 1.0889 | 2.7583 | 3.53× |
+| 100,000 | 128 | 385,903 | 42.1243 | 12.8983 | 29.2260 | 3.27× |
+| 100,000 | 256 | 385,903 | 41.0249 | 12.0819 | 28.9430 | 3.40× |
+
+At 256 threads, the pruned kernel was 6.3% faster on the 100,000-box snapshot and 4.1% slower on the 10,000-box snapshot. The launch width changes how CUDA schedules the queries. The pruning rule and the candidate pairs stay the same.
+
+### 64-thread follow-up
+
+The follow-up regenerated the step-480 snapshots and tested 64, 128, and 256 traversal threads per block on each one. The six kernel configurations shared each snapshot and used the same timing method as above. All six sorted candidate-pair lists matched exactly for each scene. [Timing CSV with before and after values](results/traversal_pruning_64_128_256.csv)
+
+| Dynamic boxes | Candidate pairs | Pruned at 64 (ms) | Pruned at 128 (ms) | Pruned at 256 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 15,803 | 1.0742 | 1.0452 | 1.0296 |
+| 100,000 | 387,971 | 11.4301 | 12.6249 | 12.0739 |
+
+At 100,000 boxes, the 64-thread launch saved 0.64 ms (5.3%) versus 256 threads. The 10,000-box means were within 0.05 ms of each other. The app uses 256 threads per block.
+
 ## Reproduce
 
 Build the main executable in an x64 Visual Studio Developer shell. The benchmark script reruns timings, candidate-pair counts, and contact counts and writes them to `outputs/avbd/timing_only`. The motion and platform statistics in this report come from the original runs. With Matplotlib available, the plot script regenerates the published figures from those saved data and logs.

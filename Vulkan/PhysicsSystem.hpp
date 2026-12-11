@@ -6,7 +6,7 @@
 
 struct CUevent_st;
 
-inline constexpr int MORTON_BLOCK_SIZE = 128;
+inline constexpr int MORTON_BLOCK_SIZE = 256;
 
 struct RigidBody {
     vec3 position;
@@ -122,6 +122,7 @@ private:
 
     uint64_t* deviceMortonKeys = nullptr;   // n entries
     uint64_t* deviceSortedMortonKeys = nullptr;   // n entries, sorted
+    uint32_t lastMortonBody = UINT32_MAX;       // Lone static collider, when present.
     size_t sortTempBytes = 0;
     uint64_t* deviceSortTemp = nullptr;     // might have different number of bytes cuz it's used for sorting
 

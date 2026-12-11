@@ -1,0 +1,7 @@
+scene,total_bodies,candidate_pairs,samples_per_variant,traversal_threads,baseline_mean_ms,pruned_mean_ms,baseline_median_ms,pruned_median_ms,sorted_candidate_lists_match
+scenes/exported/avbd_bench_stacks_10000_fixed_mu0p0.s72,10001,15803,80,64,3.8030,1.0742,3.4406,1.0066,true
+scenes/exported/avbd_bench_stacks_10000_fixed_mu0p0.s72,10001,15803,80,128,3.9771,1.0452,3.4319,1.0056,true
+scenes/exported/avbd_bench_stacks_10000_fixed_mu0p0.s72,10001,15803,80,256,3.8523,1.0296,3.4376,1.0168,true
+scenes/exported/avbd_stacks_100000_fixed.s72,100001,387971,80,64,40.1750,11.4301,40.1526,11.0909,true
+scenes/exported/avbd_stacks_100000_fixed.s72,100001,387971,80,128,42.1305,12.6249,42.1060,12.4844,true
+scenes/exported/avbd_stacks_100000_fixed.s72,100001,387971,80,256,41.1177,12.0739,41.1172,11.8758,true
