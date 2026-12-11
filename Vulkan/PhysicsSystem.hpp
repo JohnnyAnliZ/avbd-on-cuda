@@ -44,6 +44,7 @@ struct BVHNode {
     int left;
     int right;
     int parent;
+    int rightmostLeaf; // Index in Morton leaf order, inclusive.
 };
 
 struct CollisionPair {

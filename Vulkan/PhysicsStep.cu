@@ -167,6 +167,7 @@ __global__ void generateHierarchy(const uint64_t* sorted_keys, BVHNode* nodes, i
 
     nodes[i].left = left;
     nodes[i].right = right;
+    nodes[i].rightmostLeaf = last;
     nodes[left].parent = i;
     nodes[right].parent = i;
     if (i == 0) nodes[0].parent = -1;
@@ -181,6 +182,7 @@ __global__ void fill_bounds(const uint64_t* keys, const AABB* aabbs,
     const uint32_t bodyId = static_cast<uint32_t>(keys[leaf]);
     nodes[node].bounds = aabbs[bodyId];
     nodes[node].left = nodes[node].right = -1;
+    nodes[node].rightmostLeaf = leaf;
 
     if (n == 1) {
         nodes[0].parent = -1;
@@ -230,11 +232,11 @@ __device__ void traverseIterative(
         const int nodeIndex = stack[--top];
         const BVHNode& node = nodes[nodeIndex];
 
-        if (!checkOverlap(query, node.bounds)) continue;
+        // This subtree can only report self-pairs or pairs owned by earlier leaves.
+        if (node.rightmostLeaf <= queryLeaf || !checkOverlap(query, node.bounds)) continue;
 
         if (nodeIndex >= leafBase) {
             const int otherLeaf = nodeIndex - leafBase;
-            if (otherLeaf <= queryLeaf) continue; // Skip self-pairs and duplicates.
 
             const uint32_t otherBody =
                 static_cast<uint32_t>(sortedKeys[otherLeaf]);
