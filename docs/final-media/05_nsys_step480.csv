@@ -1,0 +1,3 @@
+configuration,simulation_step,nvtx_physics_wall_ms,gpu_traversal_kernel_ms
+Floor-last off,480,24.976034,8.775943
+Floor-last on,480,21.022908,4.637066

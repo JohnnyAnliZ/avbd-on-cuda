@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Measured speedups from floor-last ordering and dynamic Morton bounds in a CUDA rigid-body simulation.">
+  <title>Rigid Body Physics on GPU | 15-418 Final Project</title>
+  <style>
+    :root { color-scheme: light; --ink: #131313; --secondary: #454545; --link: #194984; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #fdfdfd; font: 1.125rem/1.47 "Latin Modern Roman", "Computer Modern", Cambria, Georgia, serif; }
+    main { width: min(100% - 3rem, 58rem); margin: 4.2rem auto 2.5rem; }
+    header, footer, .sources, .panel-label { font-family: "Latin Modern Sans", "Segoe UI", Arial, sans-serif; }
+    .course { margin: 0 0 1.1rem; font-size: .95rem; }
+    .school { margin: 0; font-size: clamp(1.14rem, 2.6vw, 1.55rem); }
+    h1 { margin: 2.35rem 0 .85rem; font-size: clamp(2.3rem, 5.8vw, 3.3rem); font-weight: 750; letter-spacing: -.025em; line-height: 1.08; }
+    .subtitle { margin: 0; font-size: clamp(1.04rem, 2.4vw, 1.54rem); }
+    .date { margin: 1.55rem 0 0; border-bottom: 1px solid var(--ink); font: 1.27rem/1.45 Cambria, Georgia, serif; }
+    h2 { margin: 2.75rem 0 .85rem; font-size: clamp(1.55rem, 3vw, 1.9rem); line-height: 1.18; }
+    h3 { margin: 1.8rem 0 .6rem; font-size: 1.32rem; line-height: 1.2; }
+    .number { display: inline-block; min-width: 1.55em; }
+    p { margin: .75rem 0; }
+    a { color: var(--link); text-underline-offset: .15em; }
+    a:focus-visible, video:focus-visible { outline: 2px solid var(--link); outline-offset: 4px; }
+    figure { margin: 1.4rem 0 1.65rem; }
+    figure img, video { display: block; width: 100%; height: auto; }
+    figure img { object-fit: contain; }
+    .plot { max-width: 49rem; margin-inline: auto; }
+    .visual { max-width: 55rem; margin-inline: auto; }
+    .triptych { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .28rem; }
+    .panel-label { display: block; padding: .33rem .1rem 0; text-align: center; color: var(--secondary); font-size: .79rem; }
+    figcaption { margin: .65rem 0 0; text-align: center; font-size: 1.02rem; line-height: 1.35; }
+    .sources { margin-top: .45rem; color: var(--secondary); font-size: .82rem; }
+    .video { max-width: 42rem; margin-inline: auto; }
+    video { background: #18182c; aspect-ratio: 3840 / 2034; }
+    .table-wrap { overflow-x: auto; margin: 1.25rem 0; }
+    table { border-collapse: collapse; margin: 0 auto; font-size: 1rem; font-variant-numeric: tabular-nums; }
+    caption { caption-side: top; font-weight: 700; margin-bottom: .45rem; }
+    th, td { padding: .32rem .66rem; text-align: right; vertical-align: top; }
+    thead th { border-bottom: 1px solid var(--ink); }
+    tbody th { font-weight: 400; }
+    th:first-child { text-align: left; }
+    td { white-space: nowrap; }
+    footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin-top: 3rem; padding-top: .8rem; font-size: .79rem; border-top: 1px solid var(--ink); }
+    @media (max-width: 36rem) {
+      main { width: calc(100% - 2rem); margin-top: 2.2rem; }
+      body { font-size: 1.04rem; }
+      .triptych { grid-template-columns: 1fr; gap: .75rem; }
+      figcaption { font-size: .95rem; }
+    }
+    @media print {
+      @page { size: letter; margin: .65in; }
+      body { background: #fff; font-size: 11pt; }
+      main { margin: 0; width: 100%; }
+      h2, h3 { break-after: avoid; }
+      figure, table { break-inside: avoid; }
+      .triptych { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      img { max-height: 6in; }
+      a { color: inherit; }
+      .video { display: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="course">15-418 FINAL PROJECT</p>
+    <p class="school">Carnegie Mellon University</p>
+    <h1>Rigid Body Physics on GPU</h1>
+    <p class="subtitle">Augmented Vertex Block Descent using CUDA and Vulkan</p>
+    <p class="date"><time datetime="2026-12">December 2026</time></p>
+  </header>
+  <section aria-labelledby="abstract">
+    <h2 id="abstract">Abstract</h2>
+    <p>A wide static floor can dominate collision traversal for 100,000 boxes. Putting that floor last in the Morton order moved the overlap work onto the individual box queries and sped up frozen GPU traversal <strong>9.04×</strong>, preserving all <strong>387,971</strong> unordered candidate pairs. During the live run, floor-last cut late traversal from <strong>8.78 to 5.03 ms</strong> and physics wall time from <strong>26.15 to 21.71 ms</strong>. With floor-last enabled, recomputing Morton bounds reduced late traversal further to <strong>0.85 ms</strong>.</p>
+    <figure>
+      <div class="triptych">
+        <div>
+          <a href="media/stacks-upright.png"><img src="media/stacks-upright.png" width="1019" height="543" alt="Tall magenta columns of boxes stand on a broad floor as their bases start to break up."></a>
+          <span class="panel-label">Before the main collapse</span>
+        </div>
+        <div>
+          <a href="media/stacks-collapse.png"><img src="media/stacks-collapse.png" width="1019" height="543" alt="The columns have broken apart into a mound of airborne boxes."></a>
+          <span class="panel-label">During collapse</span>
+        </div>
+        <div>
+          <a href="media/stacks-spread.png"><img src="media/stacks-spread.png" width="1019" height="543" alt="The mound has flattened and spread across the platform."></a>
+          <span class="panel-label">After the main collapse</span>
+        </div>
+      </div>
+      <figcaption><strong>Figure 1.</strong> Three Vulkan screenshots of the tall-stack demo. <a href="#demo-video">Watch the clip</a>.</figcaption>
+    </figure>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Late-run 100,000-box measurements">
+      <table>
+        <caption>Live 100,000-box measurements over steps 421–600</caption>
+        <thead>
+          <tr><th scope="col">Configuration</th><th scope="col">GPU traversal</th><th scope="col">Physics wall time</th><th scope="col">Candidate pairs</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Fixed bounds, floor-last off</th><td>8.78 ms</td><td>26.15 ms</td><td>319,475</td></tr>
+          <tr><th scope="row">Fixed bounds, floor-last on</th><td>5.03 ms</td><td>21.71 ms</td><td>313,403</td></tr>
+          <tr><th scope="row">Dynamic bounds, floor-last on</th><td>0.85 ms</td><td>17.73 ms</td><td>311,707</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section aria-labelledby="floor-last">
+    <h2 id="floor-last"><span class="number">1</span> Floor-last traversal</h2>
+    <p>Each candidate pair belongs to the earlier of its two Morton-sorted leaves. Rightmost-leaf pruning lets a query skip subtrees containing only earlier or equal leaves. A scene-wide floor near the middle of the tree can still send one query through many later leaves. Reserving the high Morton-key bit for the single static floor places it at the root’s right child and gives it the final leaf index. The floor then has no later leaves to search. Each overlapping box query can find it directly as a leaf.</p>
+    <h3 id="live-floor">1.1 &nbsp; Live 100k comparison</h3>
+    <figure class="plot">
+      <a href="01_live_floor_last.pdf"><img src="01_live_floor_last.png" width="1440" height="1440" loading="lazy" alt="Three panels show GPU traversal and physics wall time falling with floor-last while candidate counts closely track each other over 600 steps."></a>
+      <figcaption><strong>Figure 2.</strong> Floor-last off and on with fixed Morton bounds. Each point averages 60 steps. Shading marks the collapse and late windows.</figcaption>
+      <div class="sources"><a href="01_live_floor_last.csv">Batch data (CSV)</a></div>
+    </figure>
+    <p>During the busiest batch, steps 181–240, both runs averaged roughly 774,000 candidates per step. Floor-last cut GPU traversal from <strong>8.08 to 2.46 ms</strong> and physics wall time from <strong>55.05 to 43.24 ms</strong>. Over steps 421–600 it sped up traversal <strong>1.74×</strong> and reduced physics wall time by <strong>17%</strong>.</p>
+    <h3 id="frozen-floor">1.2 &nbsp; Same poses and exact pair sets</h3>
+    <figure class="visual">
+      <a href="02_frozen_floor_last.pdf"><img src="02_frozen_floor_last.png" loading="lazy" alt="Frozen traversal fell from 1.186 to 0.107 ms at 10,000 boxes and from 12.750 to 1.411 ms at 100,000 boxes. Both pair lists matched exactly."></a>
+      <figcaption><strong>Figure 3.</strong> Mean GPU traversal over 80 launches per mode. Subtree pruning was enabled in both modes. The horizontal axis is logarithmic.</figcaption>
+      <div class="sources"><a href="02_frozen_floor_last.csv">Frozen measurements (CSV)</a></div>
+    </figure>
+    <p>The sorted unordered pair lists matched exactly for both sizes. With the inputs held fixed, floor-last sped traversal up <strong>11.06×</strong> at 10k (15,803 pairs) and <strong>9.04×</strong> at 100k (387,971 pairs). In the live experiment, pair processing order can change subsequent poses. The frozen comparison isolates the cost of searching the two trees.</p>
+    <h3 id="nsight">1.3 &nbsp; Matched Nsight Systems capture</h3>
+    <figure class="visual">
+      <a href="05_nsys_step480.pdf"><img src="05_nsys_step480.png" loading="lazy" alt="Time-aligned trace panels show traversal shrinking from 8.78 to 4.64 ms and the host physics range from 24.98 to 21.02 ms at step 480."></a>
+      <figcaption><strong>Figure 4.</strong> Step 480 in both fixed-bounds captures. Time zero is the start of <code>AVBD_step host</code>. The highlighted bars show <code>findPotentialCollisions</code> on the same time scale.</figcaption>
+      <div class="sources"><a href="05_nsys_step480.csv">Trace durations (CSV)</a></div>
+    </figure>
+    <figure class="visual">
+      <a href="media/nsight-events-step480.png"><img src="media/nsight-events-step480.png" width="1327" height="350" loading="lazy" alt="Nsight Systems event lists with the step 480 kernel selected. Floor-last off shows 8.776 ms in the upper crop, and floor-last on shows 4.637 ms in the lower crop."></a>
+      <figcaption><strong>Figure 5.</strong> Nsight Systems event lists for the same step. Floor-last off is above floor-last on.</figcaption>
+    </figure>
+  </section>
+  <section aria-labelledby="dynamic-bounds">
+    <h2 id="dynamic-bounds"><span class="number">2</span> Dynamic Morton bounds after floor-last</h2>
+    <p>As the columns collapse, their centers occupy a shorter vertical range. Recomputing the Morton normalization bounds each step lets the keys use more of the available bins in the occupied region, changing which boxes are grouped into subtrees.</p>
+    <figure class="plot">
+      <a href="03_live_morton_bounds.pdf"><img src="03_live_morton_bounds.png" width="1440" height="1440" loading="lazy" alt="With floor-last enabled, dynamic bounds keep traversal near 1 ms late in the run while fixed bounds rise above 5 ms. Candidate counts follow nearly the same curve."></a>
+      <figcaption><strong>Figure 6.</strong> Fixed and dynamic Morton bounds with floor-last enabled in both runs. The biggest traversal separation appears after the main collapse.</figcaption>
+      <div class="sources"><a href="03_live_morton_bounds.csv">Batch data (CSV)</a> · <a href="03_frozen_morton_bounds.csv">Same-pose comparison (CSV)</a></div>
+    </figure>
+    <p>Dynamic bounds cut late live traversal from <strong>5.03 to 0.85 ms</strong> and physics wall time from <strong>21.71 to 17.73 ms</strong>. On the same saved step-480 poses, mean traversal fell from <strong>5.56 to 0.95 ms</strong>, a <strong>5.85×</strong> speedup. Both trees emitted the same <strong>314,036</strong> unordered pairs. The live physics peak remained near 43 ms with either bounds mode.</p>
+  </section>
+  <section aria-labelledby="protocol">
+    <h2 id="protocol"><span class="number">3</span> Benchmark protocol</h2>
+    <p>The live comparisons ran once per configuration on an RTX 3060. Each fresh run started with 100,000 touching 0.75 m boxes in 100-high stacks, one static floor, a fixed 1/60 s timestep, friction 0.6, six normal iterations, four friction sweeps, and 256 traversal threads per block. Each run used the same headless rendering settings, covered 600 steps, and recorded zero pair-buffer overflows. CUDA traversal time and full physics host wall time overlap and are reported separately. Vulkan pass time was outside these measurements.</p>
+    <p class="sources"><a href="README.md">Benchmark notes and timing data</a></p>
+    <figure class="video" id="demo-video">
+      <video controls playsinline preload="metadata" poster="media/stacks-collapse.png" width="3840" height="2034" aria-label="Short recording of the tall-stack Vulkan demo">
+        <source src="../Nations%202026.12.11%20-%2001.17.17.02.mp4" type="video/mp4">
+      </video>
+      <figcaption><strong>Video 1.</strong> A short Vulkan recording of the tall-stack demo. <a href="../Nations%202026.12.11%20-%2001.17.17.02.mp4">Open MP4</a></figcaption>
+    </figure>
+  </section>
+  <footer><span>CUDA RIGID-BODY SIMULATION</span><a href="#abstract">Back to abstract</a></footer>
+</main>
+</body>
+</html>
